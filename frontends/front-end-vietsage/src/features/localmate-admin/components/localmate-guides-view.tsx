@@ -730,7 +730,30 @@ export function LocalMateGuidesView() {
             </thead>
             <tbody className="divide-y divide-[#25483F]/8">
               {paginatedGuides.map((guide) => (
-                <tr key={guide.id} className="align-middle hover:bg-[#FAF7F0]/50">
+                <tr
+                  key={guide.id}
+                  tabIndex={0}
+                  onClick={(e) => {
+                    const target = e.target as HTMLElement | null;
+                    if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                      return;
+                    }
+                    if (openingGuideId !== null) return;
+                    void openGuide(guide.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      const target = e.target as HTMLElement | null;
+                      if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                        return;
+                      }
+                      e.preventDefault();
+                      if (openingGuideId !== null) return;
+                      void openGuide(guide.id);
+                    }
+                  }}
+                  className="cursor-pointer align-middle transition-colors hover:bg-[#FAF7F0]/50 focus-visible:outline-2 focus-visible:outline-emerald-700"
+                >
                   <td className="px-3 py-2 sm:px-4">
                     <button type="button" onClick={() => void openGuide(guide.id)}
                       disabled={openingGuideId !== null}

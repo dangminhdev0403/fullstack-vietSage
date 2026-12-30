@@ -1,7 +1,158 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+
+export function formatVnDateInput(raw: string, prev: string = ""): string {
+  if (!raw) return "";
+
+  if (prev.length - raw.length === 1 && prev.endsWith("/") && raw === prev.slice(0, -1)) {
+    return raw.slice(0, -1);
+  }
+
+  const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(raw.trim());
+  if (isoMatch) {
+    const [, y, m, d] = isoMatch;
+    return `${d.padStart(2, "0")}/${m.padStart(2, "0")}/${y}`;
+  }
+
+  const normalized = raw.replace(/[.\-]/g, "/");
+
+  if (normalized.includes("/")) {
+    const parts = normalized.split("/");
+    let [d = "", m = "", y = ""] = parts;
+
+    d = d.replace(/\D/g, "");
+    m = m.replace(/\D/g, "");
+    y = y.replace(/\D/g, "").slice(0, 4);
+
+    if (parts.length === 2 && d.length === 1 && normalized === d + "/") {
+      d = "0" + d;
+    }
+    if (parts.length === 3 && m.length === 1 && normalized === d + "/" + m + "/") {
+      m = "0" + m;
+    }
+
+    if (d.length > 2) d = d.slice(0, 2);
+    if (m.length > 2) m = m.slice(0, 2);
+
+    if (parts.length === 2 && m.length === 2 && normalized === d + "/" + m) {
+      return `${d}/${m}/`;
+    }
+
+    if (parts.length === 1) return d;
+    if (parts.length === 2) return `${d}/${m}`;
+    return `${d}/${m}/${y}`;
+  }
+
+  const digits = normalized.replace(/\D/g, "").slice(0, 8);
+  if (!digits) return "";
+
+  if (digits.length === 1) {
+    const d1 = Number(digits);
+    if (d1 >= 4) return `0${digits}/`;
+    return digits;
+  }
+
+  if (digits.length === 2) {
+    return `${digits}/`;
+  }
+
+  if (digits.length === 3) {
+    const day = digits.slice(0, 2);
+    const m1 = Number(digits[2]);
+    if (m1 >= 2) return `${day}/0${m1}/`;
+    return `${day}/${digits[2]}`;
+  }
+
+  if (digits.length === 4) {
+    const day = digits.slice(0, 2);
+    const month = digits.slice(2, 4);
+    return `${day}/${month}/`;
+  }
+
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
+export function formatVnDateTimeInput(raw: string, prev: string = ""): string {
+  if (!raw) return "";
+
+  if (
+    prev.length - raw.length === 1 &&
+    (prev.endsWith("/") || prev.endsWith(" ") || prev.endsWith(":")) &&
+    raw === prev.slice(0, -1)
+  ) {
+    return raw.slice(0, -1);
+  }
+
+  const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})[T\s](\d{1,2}):(\d{2})/.exec(raw.trim());
+  if (isoMatch) {
+    const [, y, m, d, hh, mm] = isoMatch;
+    return `${d.padStart(2, "0")}/${m.padStart(2, "0")}/${y} ${hh.padStart(2, "0")}:${mm}`;
+  }
+
+  const trimmedStart = raw.replace(/^\s+/, "");
+  const spaceIdx = trimmedStart.indexOf(" ");
+
+  if (spaceIdx === -1) {
+    const allDigits = trimmedStart.replace(/\D/g, "");
+    if (allDigits.length <= 8) {
+      const formattedDate = formatVnDateInput(trimmedStart, prev);
+      if (formattedDate.length === 10 && prev.length < 10) {
+        return `${formattedDate} `;
+      }
+      return formattedDate;
+    }
+    const dateDigits = allDigits.slice(0, 8);
+    const timeDigits = allDigits.slice(8, 12);
+    const formattedDate = `${dateDigits.slice(0, 2)}/${dateDigits.slice(2, 4)}/${dateDigits.slice(4, 8)}`;
+    return `${formattedDate} ${formatVnTimeDigits(timeDigits, trimmedStart)}`;
+  }
+
+  const rawDatePart = trimmedStart.slice(0, spaceIdx);
+  const rawTimePart = trimmedStart.slice(spaceIdx + 1);
+  const prevSpaceIdx = prev.indexOf(" ");
+  const prevDatePart = prevSpaceIdx === -1 ? prev : prev.slice(0, prevSpaceIdx);
+  const prevTimePart = prevSpaceIdx === -1 ? "" : prev.slice(prevSpaceIdx + 1);
+
+  const formattedDate = formatVnDateInput(rawDatePart, prevDatePart);
+  if (!rawTimePart) {
+    return `${formattedDate} `;
+  }
+
+  return `${formattedDate} ${formatVnTimeInput(rawTimePart, prevTimePart)}`;
+}
+
+function formatVnTimeDigits(digits: string, rawTime: string = ""): string {
+  const clean = digits.replace(/\D/g, "").slice(0, 4);
+  if (!clean) return "";
+  if (clean.length === 1) {
+    const h1 = Number(clean);
+    if (h1 >= 3) return `0${clean}:`;
+    return clean;
+  }
+  if (clean.length === 2) {
+    return rawTime.endsWith(":") || rawTime.length >= 2 ? `${clean}:` : clean;
+  }
+  return `${clean.slice(0, 2)}:${clean.slice(2, 4)}`;
+}
+
+function formatVnTimeInput(rawTime: string, prevTime: string = ""): string {
+  if (!rawTime) return "";
+  if (prevTime.length - rawTime.length === 1 && prevTime.endsWith(":") && rawTime === prevTime.slice(0, -1)) {
+    return rawTime.slice(0, -1);
+  }
+  if (rawTime.includes(":")) {
+    const parts = rawTime.split(":");
+    let h = (parts[0] ?? "").replace(/\D/g, "").slice(0, 2);
+    const m = (parts[1] ?? "").replace(/\D/g, "").slice(0, 2);
+    if (h.length === 1 && rawTime === `${h}:`) {
+      h = `0${h}`;
+    }
+    return `${h}:${m}`;
+  }
+  return formatVnTimeDigits(rawTime, rawTime);
+}
 
 export function formatYmdToDmy(ymd: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd.trim());
@@ -121,17 +272,31 @@ export function ViDateInput({
   const [draft, setDraft] = useState(() => formatYmdToDmy(value));
   const [focused, setFocused] = useState(false);
   const pickerRef = useRef<HTMLInputElement>(null);
+  const textInputRef = useRef<HTMLInputElement>(null);
+  const cursorRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (cursorRef.current !== null && textInputRef.current) {
+      const pos = cursorRef.current;
+      textInputRef.current.setSelectionRange(pos, pos);
+      cursorRef.current = null;
+    }
+  }, [draft]);
 
   const resolvedAriaLabel = ariaLabelAttr ?? ariaLabel;
   const wrapperStyleClass = className ?? DEFAULT_DATE_WRAPPER_CLASS;
 
-  function handleTextChange(raw: string) {
-    setDraft(raw);
-    if (!raw.trim() && !required) {
+  function handleTextChange(raw: string, curPos: number | null) {
+    const formatted = formatVnDateInput(raw, draft);
+    if (curPos !== null) {
+      cursorRef.current = Math.max(0, curPos + (formatted.length - raw.length));
+    }
+    setDraft(formatted);
+    if (!formatted.trim() && !required) {
       onChange("");
       return;
     }
-    const parsed = parseDmyToYmd(raw);
+    const parsed = parseDmyToYmd(formatted);
     if (parsed) {
       onChange(parsed);
     }
@@ -160,6 +325,7 @@ export function ViDateInput({
       title={title}
     >
       <input
+        ref={textInputRef}
         id={id}
         name={name}
         type="text"
@@ -176,7 +342,7 @@ export function ViDateInput({
           setFocused(true);
         }}
         onBlur={handleBlur}
-        onChange={(e) => handleTextChange(e.target.value)}
+        onChange={(e) => handleTextChange(e.target.value, e.target.selectionStart)}
         className={
           className
             ? "min-w-0 flex-1 bg-transparent text-inherit font-inherit tabular-nums placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
@@ -257,17 +423,31 @@ export function ViDateTimeInput({
   const [draft, setDraft] = useState(() => formatYmdHmToDmyHm(value));
   const [focused, setFocused] = useState(false);
   const pickerRef = useRef<HTMLInputElement>(null);
+  const textInputRef = useRef<HTMLInputElement>(null);
+  const cursorRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (cursorRef.current !== null && textInputRef.current) {
+      const pos = cursorRef.current;
+      textInputRef.current.setSelectionRange(pos, pos);
+      cursorRef.current = null;
+    }
+  }, [draft]);
 
   const resolvedAriaLabel = ariaLabelAttr ?? ariaLabel;
   const wrapperStyleClass = className ?? DEFAULT_DATE_WRAPPER_CLASS;
 
-  function handleTextChange(raw: string) {
-    setDraft(raw);
-    if (!raw.trim() && !required) {
+  function handleTextChange(raw: string, curPos: number | null) {
+    const formatted = formatVnDateTimeInput(raw, draft);
+    if (curPos !== null) {
+      cursorRef.current = Math.max(0, curPos + (formatted.length - raw.length));
+    }
+    setDraft(formatted);
+    if (!formatted.trim() && !required) {
       onChange("");
       return;
     }
-    const parsed = parseDmyHmToYmdHm(raw);
+    const parsed = parseDmyHmToYmdHm(formatted);
     if (parsed) {
       onChange(parsed);
     }
@@ -296,6 +476,7 @@ export function ViDateTimeInput({
       title={title}
     >
       <input
+        ref={textInputRef}
         id={id}
         name={name}
         type="text"
@@ -312,7 +493,7 @@ export function ViDateTimeInput({
           setFocused(true);
         }}
         onBlur={handleBlur}
-        onChange={(e) => handleTextChange(e.target.value)}
+        onChange={(e) => handleTextChange(e.target.value, e.target.selectionStart)}
         className={
           className
             ? "min-w-0 flex-1 bg-transparent text-inherit font-inherit tabular-nums placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"

@@ -917,6 +917,7 @@ export function StaffManagementClient({ scope, canManage, initialHotelId = null,
           />
         ) : data ? (
           <DataTable
+            onRowClick={canManage ? (user) => openEditStaff(user) : undefined}
             columns={[
               {
                 key: "user",

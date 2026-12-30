@@ -1,10 +1,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { VietSageBrand } from "@/components/brand/vietsage-brand";
+import { MarketingFooter } from "@/components/marketing/marketing-shell";
 
 export function LaunchHold() {
   return (
-    <main className="relative grid min-h-screen place-items-center overflow-hidden bg-[#F8F5EC] px-4 py-10 sm:px-6 sm:py-14">
+    <div className="min-h-screen bg-[#F8F5EC]">
+      <main className="relative grid min-h-screen place-items-center overflow-hidden bg-[#F8F5EC] px-4 py-10 sm:px-6 sm:py-14">
       {/* Full-bleed botanical cream-ivory, emerald & gold silk backdrop */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         <Image
@@ -164,24 +166,63 @@ export function LaunchHold() {
             Chúng tôi trợ giúp các khách hàng vận hành nền tảng quản trị khách sạn thông minh. Sự thành công của Quý khách hàng là niềm vui và đích đến trong công việc của chúng tôi.
           </p>
 
-          {/* Contact Email Row */}
-          <a
-            href="mailto:Congnghesovn247@gmail.com"
-            className="mt-2.5 inline-flex items-center gap-2 text-base font-semibold text-[#2E7D5B] underline decoration-[#C7A45B] underline-offset-4 transition-colors hover:text-[#145C43] sm:text-[1.0625rem]"
-          >
-            <svg
-              className="size-[1.125rem] shrink-0 text-[#145C43]"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={1.8}
-              aria-hidden="true"
-            >
-              <rect x="3" y="5" width="18" height="14" rx="2" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="m4 7 8 6 8-6" />
-            </svg>
-            <span>Congnghesovn247@gmail.com</span>
-          </a>
+          {/* Corporate Contact Block: Tên -> Địa chỉ -> SĐT -> Email */}
+          <div
+            aria-hidden="true"
+            className="mt-5 h-px w-24 bg-gradient-to-r from-transparent via-[#C7A45B]/70 to-transparent"
+          />
+
+          <div className="mt-4 flex w-full max-w-3xl flex-col items-center text-center">
+            <p className="text-base font-bold tracking-tight text-[#193B30] sm:text-lg">
+              Công ty TNHH Lingopia
+            </p>
+            <p className="mt-1.5 text-pretty text-base leading-7 text-[#55645B]">
+              Tầng 11, Tòa nhà đa năng số 169 Nguyễn Ngọc Vũ, Phường Yên Hòa, Hà Nội
+            </p>
+            <p className="mt-2 inline-flex flex-wrap items-center justify-center gap-1.5 text-base leading-7 text-[#55645B]">
+              <svg
+                className="size-[1.125rem] shrink-0 text-[#145C43]"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={1.85}
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 0 0 2.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 0 1-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 0 0-1.091-.852H4.5A2.25 2.25 0 0 0 2.25 4.5v2.25Z"
+                />
+              </svg>
+              <span>Điện thoại:</span>
+              <a
+                href="tel:0912345363"
+                className="whitespace-nowrap font-semibold text-[#145C43] underline decoration-[#C7A45B]/80 underline-offset-4 transition-colors hover:text-[#0D4835] hover:decoration-[#9C7135]"
+              >
+                0912345.363
+              </a>
+            </p>
+            <p className="mt-1 inline-flex flex-wrap items-center justify-center gap-1.5 text-base leading-7 text-[#55645B]">
+              <svg
+                className="size-[1.125rem] shrink-0 text-[#145C43]"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={1.85}
+                aria-hidden="true"
+              >
+                <rect x="3" y="5" width="18" height="14" rx="2" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="m4 7 8 6 8-6" />
+              </svg>
+              <span>Email:</span>
+              <a
+                href="mailto:congnghesovn247@gmail.com"
+                className="font-semibold text-[#145C43] underline decoration-[#C7A45B]/80 underline-offset-4 transition-colors hover:text-[#0D4835] hover:decoration-[#9C7135]"
+              >
+                congnghesovn247@gmail.com
+              </a>
+            </p>
+          </div>
 
           {/* Action Buttons */}
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
@@ -289,6 +330,8 @@ export function LaunchHold() {
           }
         }
       `}</style>
-    </main>
+      </main>
+      <MarketingFooter locale="vi" />
+    </div>
   );
 }

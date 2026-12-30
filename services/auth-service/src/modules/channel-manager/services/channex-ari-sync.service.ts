@@ -34,10 +34,21 @@ export interface AriPushResult {
   };
 }
 
+interface AriPushOptions {
+  startDate?: string;
+  endDate?: string;
+  roomType?: string;
+  ratePlanCode?: string;
+  availabilityOnly?: boolean;
+  mappedRoomTypesOnly?: boolean;
+  apiKey?: string;
+}
+
 @Injectable()
 export class ChannexAriSyncService {
   private readonly logger = new Logger(ChannexAriSyncService.name);
   private readonly readinessService: ChannexMappingReadinessService;
+  private readonly pendingPushes = new Map<string, Promise<AriPushResult>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -60,16 +71,22 @@ export class ChannexAriSyncService {
    * Áp dụng thuật toán Run-length Compression (gộp dải ngày liên tiếp có cùng giá trị)
    * và lọc bỏ toàn bộ các ngày trong quá khứ (Past-date filtering).
    */
-  async pushAri(
+  async pushAri(hotelId: string, options: AriPushOptions = {}): Promise<AriPushResult> {
+    const previous = this.pendingPushes.get(hotelId);
+    const current = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(() =>
+      this.pushAriFromCurrentInventory(hotelId, options),
+    );
+    this.pendingPushes.set(hotelId, current);
+    try {
+      return await current;
+    } finally {
+      if (this.pendingPushes.get(hotelId) === current) this.pendingPushes.delete(hotelId);
+    }
+  }
+
+  private async pushAriFromCurrentInventory(
     hotelId: string,
-    options: {
-      startDate?: string;
-      endDate?: string;
-      roomType?: string;
-      ratePlanCode?: string;
-      availabilityOnly?: boolean;
-      apiKey?: string;
-    } = {},
+    options: AriPushOptions,
   ): Promise<AriPushResult> {
     const today = this.getTodayInVietnam();
     const effectiveStart =
@@ -138,14 +155,22 @@ export class ChannexAriSyncService {
       effectiveStart,
       effectiveEnd,
       options.roomType,
+      options.ratePlanCode,
     );
 
     const targetTypes = grid.roomTypes.map((rt) => rt.roomType);
 
     // 2. Resolve mapping readiness for all targets before first provider post
-    const readiness = await this.readinessService.assertReady(hotelId, targetTypes, {
-      ratePlanCode: options.ratePlanCode,
-    });
+    const mappingOptions = { ratePlanCode: options.ratePlanCode };
+    const mappedAvailability =
+      options.availabilityOnly && options.mappedRoomTypesOnly
+        ? await this.readinessService.resolveReadiness(hotelId, targetTypes, mappingOptions)
+        : undefined;
+    const mappedTypes = mappedAvailability?.roomTypes.filter((type) => type.isReady) ?? [];
+    const readiness =
+      mappedAvailability?.propertyReady && mappedTypes.length > 0
+        ? { ...mappedAvailability, roomTypes: mappedTypes }
+        : await this.readinessService.assertReady(hotelId, targetTypes, mappingOptions);
 
     const channexPropertyId = readiness.propertyChannexId!;
     const remoteProperty = options.availabilityOnly
@@ -213,7 +238,7 @@ export class ChannexAriSyncService {
         .filter((d) => d.date >= today)
         .map((d) => ({
           date: d.date,
-          availability: d.overrideAvailable !== null ? d.overrideAvailable : d.availableRooms,
+          availability: d.availableRooms,
         }));
 
       const collapsedAvl = this.ariCoreService.collapseDateRanges(rawAvlDays, ["availability"]);

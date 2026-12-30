@@ -69,6 +69,11 @@ export function ConfirmationVoucher({
   const tpl = booking.confirmationTemplate;
   const isCancelled = booking.status === "CANCELLED" || booking.status === "NO_SHOW";
   const roomItems = resolveBookingRoomItems(booking);
+  const checkInText = tpl.checkInPolicy
+    ? tpl.checkInPolicy
+        .replace(/\.?\s*Vui lòng xuất trình CMND\/CCCD hoặc hộ chiếu khi nhận phòng\.?/gi, "")
+        .trim()
+    : "";
 
   return (
     <div className="print-only-card rounded-2xl border border-outline-variant bg-surface p-4 sm:p-6 shadow-sm space-y-5">
@@ -374,16 +379,10 @@ export function ConfirmationVoucher({
                 {booking.hotel.hotlinePhone?.trim() || tpl.contactInfo?.trim() || "Đang cập nhật"}
               </dd>
             </div>
-            {tpl.checkInPolicy ? (
+            {checkInText ? (
               <div className="flex items-baseline justify-between gap-4">
                 <dt className="text-on-surface-variant shrink-0">Nhận phòng</dt>
-                <dd className="min-w-0 break-words text-right font-medium text-on-surface">{tpl.checkInPolicy}</dd>
-              </div>
-            ) : null}
-            {tpl.checkOutPolicy ? (
-              <div className="flex items-baseline justify-between gap-4">
-                <dt className="text-on-surface-variant shrink-0">Trả phòng</dt>
-                <dd className="min-w-0 break-words text-right font-medium text-on-surface">{tpl.checkOutPolicy}</dd>
+                <dd className="min-w-0 break-words text-right font-medium text-on-surface">{checkInText}</dd>
               </div>
             ) : null}
           </dl>
@@ -403,6 +402,11 @@ export function ConfirmationVoucher({
               ) : null}
             </div>
           ) : null}
+        </div>
+        <div className="rounded-xl border border-outline-variant/60 bg-surface-container-low/70 px-4 py-2.5 text-center">
+          <p className="text-sm font-medium text-on-surface text-pretty">
+            Vui lòng xuất trình CMND/CCCD hoặc hộ chiếu khi nhận phòng.
+          </p>
         </div>
       </div>
 

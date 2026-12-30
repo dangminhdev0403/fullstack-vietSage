@@ -19,7 +19,7 @@ import {
   STAY_CHECK_IN_EVENT_PUBLISHER,
   type StayCheckInEventPublisher,
 } from "../../../shared/events";
-import { CodesService } from "../../codes/codes-public";
+import { CodesService, formatReservationCodeWithOtaPrefix } from "../../codes/codes-public";
 import type {
   AssignReservationRoomBodyInput,
   CancelReservationBodyInput,
@@ -121,6 +121,24 @@ export class ReservationsService {
     );
   }
 
+  async notifyImportedRoomChanges(hotelId: string, roomIds: string[]) {
+    if (!roomIds.length) return;
+    try {
+      const rooms = await this.reservationsRepository.findRoomStatusesInHotel(hotelId, roomIds);
+      for (const room of rooms) {
+        RequestRealtimeEmitter.emitRoomStatusUpdated({
+          hotelId,
+          roomId: room.id,
+          roomNumber: room.roomNumber,
+          status: room.status,
+          updatedAt: room.updatedAt,
+        });
+      }
+    } catch {
+      // Realtime delivery must not fail a committed reservation transition.
+    }
+  }
+
   private assertReservationInScope(
     scope: HotelRoomScope,
     reservation: { roomId?: string | null } | null,
@@ -220,6 +238,7 @@ export class ReservationsService {
       groupName: dto.groupName?.trim() || undefined,
       notes: dto.notes?.trim() || undefined,
       reservationCode: dto.reservationCode?.trim() || undefined,
+      externalBookingCode: dto.externalBookingCode?.trim() || undefined,
       leadGuestName,
       leadGuestPhone,
       checkInDate,
@@ -231,8 +250,11 @@ export class ReservationsService {
       nightlyRateSnapshot,
       roomRates: dto.roomRates,
       idempotencyKey: dto.idempotencyKey?.trim(),
-      generateReservationCode: (tx: Prisma.TransactionClient) =>
-        this.codesService.generateEntityCode("RESERVATION", tx),
+      generateReservationCode: async (tx: Prisma.TransactionClient) =>
+        formatReservationCodeWithOtaPrefix(
+          await this.codesService.generateEntityCode("RESERVATION", tx),
+          { isOta: dto.sourceCategory === "OTA" },
+        ),
       roomAllocationService: this.roomAllocationService,
       allowedRoomId: scope.allowedRoomId,
       assertRoomAccess: (roomId: string) => this.hotelAccessService.assertRoomAccess(scope, roomId),
@@ -272,7 +294,11 @@ export class ReservationsService {
     const plannedCheckInAt = normalizeHotelReservationDate(dto.plannedCheckInAt, "checkIn", tz);
     const plannedCheckOutAt = normalizeHotelReservationDate(dto.plannedCheckOutAt, "checkOut", tz);
     const reservationCode =
-      dto.reservationCode?.trim() || (await this.codesService.generateEntityCode("RESERVATION"));
+      dto.reservationCode?.trim() ||
+      formatReservationCodeWithOtaPrefix(
+        await this.codesService.generateEntityCode("RESERVATION"),
+        { isOta: dto.sourceCategory === "OTA" },
+      );
     const rawRate = dto.rate !== undefined ? dto.rate : dto.nightlyRateSnapshot;
     const nightlyRateSnapshot =
       rawRate !== undefined && rawRate !== null ? new Prisma.Decimal(rawRate).toFixed(2) : null;
@@ -283,6 +309,7 @@ export class ReservationsService {
       groupCode: dto.groupCode?.trim() || undefined,
       guestDisplayName: dto.guestDisplayName.trim(),
       guestPhone: dto.guestPhone?.trim(),
+      externalBookingCode: dto.externalBookingCode?.trim() || undefined,
       plannedCheckInAt,
       plannedCheckOutAt,
       createdByUserId: actorUserId,
@@ -881,6 +908,7 @@ export class ReservationsService {
       reservationId,
       guestDisplayName: dto.guestDisplayName,
       guestPhone: dto.guestPhone,
+      externalBookingCode: dto.externalBookingCode,
       guestCount: dto.guestCount,
       notes: dto.notes,
       roomId: dto.roomId,

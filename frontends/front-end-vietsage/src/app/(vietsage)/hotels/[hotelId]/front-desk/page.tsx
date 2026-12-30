@@ -197,9 +197,9 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
                       : "in-house";
   const rawRange = first(query.range);
   const range: ArrivalRange =
-    rawRange === "tomorrow" || rawRange === "week" || rawRange === "upcoming"
+    rawRange === "today" || rawRange === "tomorrow" || rawRange === "week"
       ? rawRange
-      : "today";
+      : "upcoming";
   const q = (first(query.q) ?? "").trim().slice(0, 120);
   const page = positivePage(first(query.page));
   const renderedAt = new Date();
@@ -341,10 +341,10 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
                   ? "border border-slate-200 bg-white text-blue-700 shadow-xs"
                   : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
               }`}
-              href={frontDeskHref(hotelId, { tab: "arrivals", range: "today" }, baseRoutePrefix)}
+              href={frontDeskHref(hotelId, { tab: "arrivals", range: "upcoming" }, baseRoutePrefix)}
             >
               <VsIcon name="calendar_today" className="h-4 w-4" />
-              <span>Khách hàng đặt phòng</span>
+              <span>Khách đặt phòng</span>
               {isBookingTab && !loadFailed && (groupsPage ?? arrivalsPage) ? (
                 <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-800 whitespace-nowrap">
                   {total}
@@ -523,10 +523,10 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
               <div className="inline-flex flex-wrap items-center gap-1.5">
                 {(
                   [
+                    ["upcoming", "Tất cả sắp tới"],
                     ["today", "Hôm nay"],
                     ["tomorrow", "Ngày mai"],
                     ["week", "7 ngày tới"],
-                    ["upcoming", "Tất cả sắp tới"],
                   ] as const
                 ).map(([value, label]) => {
                   const isActive = !q && range === value;

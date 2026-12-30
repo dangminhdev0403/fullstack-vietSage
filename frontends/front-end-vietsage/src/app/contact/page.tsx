@@ -80,22 +80,26 @@ export default function Page() {
 
               <div className="space-y-3 rounded-2xl border border-[#123d2a]/10 bg-[#fbf9f4] p-5 text-sm">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#8a6a13]">Hotline tư vấn 24/7</p>
-                  <a href="tel:1900636800" className="mt-0.5 block text-base font-extrabold text-[#123d2a] hover:underline">
-                    1900 636 800 — 0903 889 456
-                  </a>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#8a6a13]">Công ty</p>
+                  <p className="mt-0.5 text-base font-extrabold text-[#123d2a]">Công ty TNHH Lingopia</p>
                 </div>
                 <div className="border-t border-[#123d2a]/10 pt-3">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#8a6a13]">Email hỗ trợ triển khai</p>
-                  <a href="mailto:contact@vietsage.vn" className="mt-0.5 block text-sm font-bold text-[#123d2a] hover:underline">
-                    contact@vietsage.vn
-                  </a>
-                </div>
-                <div className="border-t border-[#123d2a]/10 pt-3">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#8a6a13]">Văn phòng điều hành</p>
-                  <p className="mt-0.5 text-xs font-medium text-[#5c5549] text-pretty">
-                    Tòa nhà VietSage Tower, Quận 1, TP. Hồ Chí Minh &amp; Quận Hoàn Kiếm, Hà Nội
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#8a6a13]">Địa chỉ</p>
+                  <p className="mt-0.5 text-sm font-medium text-[#5c5549] text-pretty">
+                    Tầng 11, Tòa nhà đa năng số 169 Nguyễn Ngọc Vũ, Phường Yên Hòa, Hà Nội
                   </p>
+                </div>
+                <div className="border-t border-[#123d2a]/10 pt-3">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#8a6a13]">Điện thoại</p>
+                  <a href="tel:0912345363" className="mt-0.5 block text-sm font-bold text-[#123d2a] hover:underline">
+                    0912345.363
+                  </a>
+                </div>
+                <div className="border-t border-[#123d2a]/10 pt-3">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#8a6a13]">Email</p>
+                  <a href="mailto:congnghesovn247@gmail.com" className="mt-0.5 block text-sm font-bold text-[#123d2a] hover:underline">
+                    congnghesovn247@gmail.com
+                  </a>
                 </div>
               </div>
             </div>

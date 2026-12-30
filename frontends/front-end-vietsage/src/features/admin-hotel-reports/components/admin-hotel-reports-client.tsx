@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-table";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { showSuccessAlert, showWarningAlert } from "@/libs/swal";
 import { useAdminHotelReportsOverview } from "../hooks/use-admin-hotel-reports";
 import { useAdminHotelReportsStore } from "../store/admin-hotel-reports-store";
 import type {
@@ -212,13 +213,17 @@ export function AdminHotelReportsClient({
         ),
         cell: (info) => {
           const row = info.row.original;
+          return <span className="font-semibold text-stone-900">{row.name}</span>;
+        },
+      }),
+      columnHelper.accessor("ownerName", {
+        header: "Chủ sở hữu",
+        cell: (info) => {
+          const ownerName = info.getValue();
           return (
-            <div className="flex items-center gap-2.5">
-              <span className="whitespace-nowrap rounded-lg border border-stone-200 bg-stone-50 px-2 py-0.5 text-xs font-semibold text-stone-700">
-                {row.code}
-              </span>
-              <span className="font-semibold text-stone-900">{row.name}</span>
-            </div>
+            <span className="whitespace-nowrap font-medium text-stone-700">
+              {ownerName || "—"}
+            </span>
           );
         },
       }),
@@ -235,14 +240,9 @@ export function AdminHotelReportsClient({
         cell: (info) => {
           const row = info.row.original;
           return (
-            <div className="flex items-center gap-2.5">
-              <span className="whitespace-nowrap font-semibold text-stone-900">
-                {row.occupiedRooms}/{row.totalRooms}
-              </span>
-              <span className="whitespace-nowrap rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-semibold text-stone-800">
-                {row.occupancyRate}%
-              </span>
-            </div>
+            <span className="whitespace-nowrap font-semibold text-stone-900">
+              {row.occupiedRooms}/{row.totalRooms}
+            </span>
           );
         },
       }),
@@ -259,16 +259,9 @@ export function AdminHotelReportsClient({
         cell: (info) => {
           const row = info.row.original;
           return (
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-emerald-700">
-                {row.checkInsCount}
-              </span>
-              {row.expectedArrivalsCount > 0 && (
-                <span className="whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">
-                  +{row.expectedArrivalsCount} dự kiến
-                </span>
-              )}
-            </div>
+            <span className="font-semibold text-emerald-700">
+              {row.checkInsCount}
+            </span>
           );
         },
       }),
@@ -285,16 +278,9 @@ export function AdminHotelReportsClient({
         cell: (info) => {
           const row = info.row.original;
           return (
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-sky-700">
-                {row.checkOutsCount}
-              </span>
-              {row.expectedDeparturesCount > 0 && (
-                <span className="whitespace-nowrap rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800">
-                  {row.expectedDeparturesCount} sắp trả
-                </span>
-              )}
-            </div>
+            <span className="font-semibold text-sky-700">
+              {row.checkOutsCount}
+            </span>
           );
         },
       }),
@@ -311,22 +297,13 @@ export function AdminHotelReportsClient({
         cell: (info) => {
           const row = info.row.original;
           const badge = getActivityBadge(row.activityLevel);
-          const hasAlert = row.kbttAlertCount > 0 || row.otaErrorCount > 0;
           return (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center justify-center">
               <span
                 className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${badge.className}`}
               >
                 {badge.label}
               </span>
-              {hasAlert && (
-                <span
-                  className="whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700"
-                  title={`KBTT lỗi: ${row.kbttAlertCount} · OTA lỗi: ${row.otaErrorCount}`}
-                >
-                  Cảnh báo
-                </span>
-              )}
             </div>
           );
         },
@@ -442,9 +419,20 @@ export function AdminHotelReportsClient({
 
             <button
               type="button"
-              onClick={() =>
-                exportOverviewCsv(items, period.from, period.to)
-              }
+              onClick={() => {
+                if (items.length === 0) {
+                  void showWarningAlert(
+                    "Không có dữ liệu",
+                    "Không có dữ liệu khách sạn để xuất tệp CSV.",
+                  );
+                  return;
+                }
+                exportOverviewCsv(items, period.from, period.to);
+                void showSuccessAlert(
+                  "Xuất báo cáo CSV thành công",
+                  `Đã xuất dữ liệu ${items.length} khách sạn từ ${period.from} đến ${period.to}.`,
+                );
+              }}
               disabled={items.length === 0}
               className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm font-medium text-stone-800 transition hover:bg-stone-50 disabled:opacity-50"
             >
@@ -517,7 +505,7 @@ export function AdminHotelReportsClient({
       {/* Desktop Lean Table */}
       <section className="hidden overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs md:block">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-center text-sm">
             <thead className="border-b border-stone-200 bg-stone-50/80 text-stone-700">
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr key={headerGroup.id}>

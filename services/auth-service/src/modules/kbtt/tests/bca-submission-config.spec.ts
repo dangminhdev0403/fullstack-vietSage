@@ -45,26 +45,26 @@ import { REQUIRED_PERMISSION_KEY } from "../../../shared/decorators/require-perm
 
 const TEST_HMAC_KEY = randomBytes(32).toString("base64");
 const TEST_MASTER_KEY = randomBytes(32).toString("base64");
-const VALID_CCCD = "034205005951";
+const VALID_CCCD = "034205000001";
 
 describe("BCA Submission Configuration domain utilities", () => {
   describe("CCCD normalization and keyed HMAC", () => {
     it("normalizes whitespace, hyphens, dots and masks all but last 4 digits", () => {
-      expect(normalizeCccd(" 034-205 005.951 ")).toBe(VALID_CCCD);
-      expect(maskCccd(VALID_CCCD)).toBe("********5951");
+      expect(normalizeCccd(" 034-205 000.001 ")).toBe(VALID_CCCD);
+      expect(maskCccd(VALID_CCCD)).toBe("********0001");
       expect(maskCccd("123")).toBe("****");
     });
 
     it("produces deterministic tenant-isolated HMAC digests using dedicated key", () => {
       const env = { KBTT_CCCD_HMAC_KEY: TEST_HMAC_KEY, KBTT_CCCD_HMAC_KEY_VERSION: "2" };
-      const a1 = computeCccdHmac("034 205-005951", "tenant-a", env);
+      const a1 = computeCccdHmac("034 205-000001", "tenant-a", env);
       const a2 = computeCccdHmac(VALID_CCCD, "tenant-a", env);
       const b1 = computeCccdHmac(VALID_CCCD, "tenant-b", env);
 
       expect(a1.hmac).toBe(a2.hmac);
       expect(a1.hmac).toMatch(/^[0-9a-f]{64}$/);
       expect(a1.keyVersion).toBe(2);
-      expect(a1.maskedCccd).toBe("********5951");
+      expect(a1.maskedCccd).toBe("********0001");
       // Cross-tenant domain separation: identical CCCD hashes differently per tenant
       expect(a1.hmac).not.toBe(b1.hmac);
       // Never leaks plaintext CCCD in hmac or maskedCccd
@@ -101,7 +101,7 @@ describe("BCA Submission Configuration domain utilities", () => {
       expect(
         extractCandidateVietnameseCccd({
           declarationKind: "VIETNAMESE",
-          draft: { loaiGiayTo: 1, soGiayTo: "034-205-005951" },
+          draft: { loaiGiayTo: 1, soGiayTo: "034-205-000001" },
         }),
       ).toBe(VALID_CCCD);
       expect(
@@ -240,7 +240,7 @@ describe("BCA Submission Configuration domain utilities", () => {
 
     it("validates CCCD exception input and normalizes CCCD", () => {
       const ok = createBcaCccdExceptionSchema.safeParse({
-        cccd: "034 205-005951",
+        cccd: "034 205-000001",
         exemptionCategory: "PERMANENT_RESIDENT",
         reason: "Thường trú tại địa chỉ cơ sở theo sổ hộ khẩu.",
       });
@@ -389,7 +389,7 @@ describe("BcaSubmissionConfigService & RBAC metadata", () => {
   it("stores only keyed HMAC and masked CCCD when creating an exception", async () => {
     const createException = jest.fn().mockResolvedValue({
       id: "exc-1",
-      maskedCccd: "********5951",
+      maskedCccd: "********0001",
       keyVersion: 1,
       exemptionCategory: "LEGAL_EXEMPTION",
       reason: "Đã đăng ký thường trú.",
@@ -417,8 +417,8 @@ describe("BcaSubmissionConfigService & RBAC metadata", () => {
     const passedArg = createException.mock.calls[0][0];
     expect(passedArg).not.toHaveProperty("cccd");
     expect(passedArg.cccdHmac).toMatch(/^[0-9a-f]{64}$/);
-    expect(passedArg.maskedCccd).toBe("********5951");
-    expect(created.maskedCccd).toBe("********5951");
+    expect(passedArg.maskedCccd).toBe("********0001");
+    expect(created.maskedCccd).toBe("********0001");
     expect(JSON.stringify(created)).not.toContain(VALID_CCCD);
   });
 

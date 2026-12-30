@@ -455,8 +455,6 @@ describe("hotel operational reset safety", () => {
       "hotelRevenueEntry",
       "hotelRevenueNote",
       "hotelRevenueDebtCarryover",
-      "hotelExpensePayment",
-      "hotelExpense",
       "hotelInventoryTransaction",
       "hotelInventoryOpeningBalance",
       "bookingPaymentAllocation",

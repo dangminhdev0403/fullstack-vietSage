@@ -296,10 +296,38 @@ enum FolioItemType {
 
 enum FolioItemSourceType {
   GUEST_REQUEST
+  BREAKFAST_ORDER
   ROOM
   STAY
   MANUAL
   SYSTEM
+}
+
+enum BreakfastCutoffMode {
+  PREVIOUS_DAY
+  SAME_DAY
+}
+
+enum BreakfastMenuCategoryType {
+  COMBO
+  MAIN
+  DRINK
+  SIDE
+  DESSERT
+}
+
+enum BreakfastDeliveryMode {
+  RESTAURANT
+  ROOM_DELIVERY
+}
+
+enum BreakfastOrderStatus {
+  SUBMITTED
+  CONFIRMED
+  PREPARING
+  SERVED
+  CANCELLED
+  NO_SHOW
 }
 
 enum GuestRequestBillingPostStatus {
@@ -849,8 +877,6 @@ model Hotel {
   revenueBookEntries            HotelRevenueEntry[]
   revenueNotes                  HotelRevenueNote[]
   revenueDebtCarryovers         HotelRevenueDebtCarryover[]
-  expenses                      HotelExpense[]
-  expensePayments               HotelExpensePayment[]
   housekeepingTasks             HousekeepingTask[]
   housekeepingNotifications     HousekeepingNotification[]
   cameras                       HotelCamera[]
@@ -861,6 +887,9 @@ model Hotel {
   inventoryOpeningBalances      HotelInventoryOpeningBalance[]
   inventoryTransactions         HotelInventoryTransaction[]
   directBookingConfig           HotelDirectBookingConfig?
+  breakfastConfig               HotelBreakfastConfig?
+  breakfastMenuItems            HotelBreakfastMenuItem[]
+  breakfastOrders               GuestBreakfastOrder[]
 }
 
 model HotelFeatureEntitlement {
@@ -1278,9 +1307,9 @@ model Room {
   revenueBookEntries    HotelRevenueEntry[]
   revenueNotes          HotelRevenueNote[]
   revenueDebtCarryovers HotelRevenueDebtCarryover[]
-  expenses              HotelExpense[]
   roomBlocks            RoomBlock[]
   inventoryTransactions HotelInventoryTransaction[]
+  breakfastOrders       GuestBreakfastOrder[]
 }
 
 model RoomBlock {
@@ -1331,6 +1360,7 @@ model Reservation {
   roomTypeId          String?
   roomTypeSnapshot    String?           @db.VarChar(80)
   reservationCode     String            @db.VarChar(80)
+  externalBookingCode String?           @db.VarChar(120)
   groupCode           String?           @db.VarChar(80)
   guestDisplayName    String            @db.VarChar(120)
   guestPhone          String?           @db.VarChar(40)
@@ -1370,6 +1400,7 @@ model Reservation {
   bookingPayments     BookingPayment[]
 
   @@index([hotelId, reservationCode])
+  @@index([hotelId, externalBookingCode])
   @@index([hotelId, status, plannedCheckInAt])
   @@index([hotelId, plannedCheckInAt, plannedCheckOutAt])
   @@index([roomId, status, plannedCheckInAt, plannedCheckOutAt])
@@ -1435,6 +1466,7 @@ model GuestStay {
   hotelReceivables            HotelReceivable[]
   housekeepingTasks           HousekeepingTask[]
   cameraEvents                CameraEvent[]
+  breakfastOrders             GuestBreakfastOrder[]
 
   @@index([hotelId, status])
   @@index([hotelId, status, plannedCheckInAt, plannedCheckOutAt])
@@ -1499,6 +1531,7 @@ model GuestSession {
   emergencyLocationContexts GuestLocationContext[]
   emergencyCallEvents       EmergencyCallEvent[]
   guestCart                 GuestCart?
+  breakfastOrders           GuestBreakfastOrder[]
 
   @@index([stayId, status])
   @@index([roomId, status])
@@ -1819,6 +1852,7 @@ model FolioItem {
   serviceItem            HotelServiceItem?   @relation(fields: [serviceItemId], references: [id], onDelete: SetNull)
   guestRequest           GuestRequest?       @relation("GuestRequestFolioItems", fields: [guestRequestId], references: [id], onDelete: SetNull)
   billingGuestRequest    GuestRequest?       @relation("GuestRequestBillingFolioItem")
+  billingBreakfastOrder  GuestBreakfastOrder? @relation("GuestBreakfastOrderBillingFolioItem")
   postedBy               User?               @relation("FolioItemPostedBy", fields: [postedByUserId], references: [id], onDelete: SetNull)
   voidedBy               User?               @relation("FolioItemVoidedBy", fields: [voidedByUserId], references: [id], onDelete: SetNull)
 
@@ -3591,62 +3625,6 @@ model HotelRevenueDebtCarryover {
   @@index([hotelId, accountKey])
 }
 
-model HotelExpense {
-  id                 String    @id @default(cuid())
-  hotelId            String
-  roomId             String?
-  roomNumberSnapshot String?   @db.VarChar(40)
-  expenseDate        DateTime  @db.Date
-  category           String    @db.VarChar(30)
-  title              String    @db.VarChar(240)
-  vendorName         String?   @db.VarChar(160)
-  amount             Decimal   @db.Decimal(12, 2)
-  paidAmount         Decimal   @default(0) @db.Decimal(12, 2)
-  paymentStatus      String    @default("PAID") @db.VarChar(20)
-  paymentMethod      String?   @db.VarChar(30)
-  paymentAccount     String?   @db.VarChar(120)
-  paidAt             DateTime?
-  documentNumber     String?   @db.VarChar(80)
-  notes              String?   @db.VarChar(1000)
-  idempotencyKey     String    @db.VarChar(120)
-  requestHash        String    @db.VarChar(64)
-  createdByUserId    String
-  version            Int       @default(0)
-  voidedAt           DateTime?
-  voidReason         String?   @db.VarChar(500)
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
-  hotel              Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade)
-  room               Room?     @relation(fields: [roomId], references: [id], onDelete: SetNull)
-  payments           HotelExpensePayment[]
-
-  @@unique([id, hotelId])
-  @@unique([hotelId, idempotencyKey])
-  @@index([hotelId, expenseDate])
-  @@index([hotelId, category, expenseDate])
-  @@index([hotelId, paymentStatus, expenseDate])
-}
-
-model HotelExpensePayment {
-  id              String       @id @default(cuid())
-  expenseId       String
-  hotelId         String
-  amount          Decimal      @db.Decimal(12, 2)
-  paymentMethod   String?      @db.VarChar(30)
-  paymentAccount  String?      @db.VarChar(120)
-  paidAt          DateTime     @default(now())
-  notes           String?      @db.VarChar(500)
-  requestHash     String?      @db.VarChar(64)
-  idempotencyKey  String?      @db.VarChar(120)
-  createdAt       DateTime     @default(now())
-  expense         HotelExpense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
-  hotel           Hotel        @relation(fields: [hotelId], references: [id], onDelete: Cascade)
-
-  @@unique([expenseId, idempotencyKey])
-  @@index([hotelId, paidAt])
-  @@index([expenseId])
-}
-
 enum CameraDirection {
   IN
   OUT
@@ -4119,4 +4097,123 @@ model SePayEvent {
   success Boolean
   createdAt DateTime @default(now())
   @@index([environment,success,createdAt])
+}
+
+model HotelBreakfastConfig {
+  hotelId               String              @id
+  isActive              Boolean             @default(true)
+  serviceStartTime      String              @default("06:30") @db.VarChar(8)
+  serviceEndTime        String              @default("09:30") @db.VarChar(8)
+  timeSlotsJson         Json                @default("[\"06:30-07:30\",\"07:30-08:30\",\"08:30-09:30\"]")
+  cutoffMode            BreakfastCutoffMode @default(PREVIOUS_DAY)
+  cutoffTime            String              @default("21:00") @db.VarChar(8)
+  allowRestaurantDineIn Boolean             @default(true)
+  allowRoomDelivery     Boolean             @default(false)
+  defaultNotice         String?             @db.VarChar(500)
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  hotel                 Hotel               @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+
+  @@map("hotel_breakfast_configs")
+}
+
+model HotelBreakfastMenuItem {
+  id                  String                              @id @default(cuid())
+  hotelId             String
+  categoryType        BreakfastMenuCategoryType           @default(MAIN)
+  name                String                              @db.VarChar(160)
+  description         String?                             @db.VarChar(600)
+  imageUrl            String?                             @db.VarChar(500)
+  price               Decimal                             @default(0) @db.Decimal(12, 2)
+  currency            String                              @default("VND") @db.VarChar(3)
+  dietaryTags         Json?
+  maxQuantityPerOrder Int                                 @default(10)
+  sortOrder           Int                                 @default(0)
+  isAvailableToday    Boolean                             @default(true)
+  status              ServiceCatalogStatus                @default(ACTIVE)
+  createdAt           DateTime                            @default(now())
+  updatedAt           DateTime                            @updatedAt
+  hotel               Hotel                               @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  translations        HotelBreakfastMenuItemTranslation[]
+  orderItems          GuestBreakfastOrderItem[]
+
+  @@index([hotelId, status, categoryType, sortOrder])
+  @@index([hotelId, status, isAvailableToday, sortOrder])
+  @@map("hotel_breakfast_menu_items")
+}
+
+model HotelBreakfastMenuItemTranslation {
+  id          String                 @id @default(cuid())
+  menuItemId  String
+  locale      String                 @db.VarChar(10)
+  name        String                 @db.VarChar(160)
+  description String?                @db.VarChar(600)
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+  menuItem    HotelBreakfastMenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@unique([menuItemId, locale])
+  @@index([locale])
+  @@map("hotel_breakfast_menu_item_translations")
+}
+
+model GuestBreakfastOrder {
+  id                 String                        @id @default(cuid())
+  hotelId            String
+  roomId             String
+  stayId             String
+  sessionId          String?
+  serviceDate        String                        @db.VarChar(10)
+  servingSlot        String                        @db.VarChar(32)
+  deliveryMode       BreakfastDeliveryMode         @default(RESTAURANT)
+  guestCountSnapshot Int                           @default(1)
+  guestNote          String?                       @db.VarChar(500)
+  staffNote          String?                       @db.VarChar(500)
+  status             BreakfastOrderStatus          @default(SUBMITTED)
+  totalAmount        Decimal                       @default(0) @db.Decimal(12, 2)
+  currency           String                        @default("VND") @db.VarChar(3)
+  billingPostStatus  GuestRequestBillingPostStatus @default(NONE)
+  billingPostedAt    DateTime?
+  billingFolioItemId String?                       @unique
+  source             String                        @default("GUEST_QR") @db.VarChar(24)
+  createdByUserId    String?
+  updatedByUserId    String?
+  confirmedAt        DateTime?
+  preparingAt        DateTime?
+  servedAt           DateTime?
+  cancelledAt        DateTime?
+  cancelReason       String?                       @db.VarChar(500)
+  createdAt          DateTime                      @default(now())
+  updatedAt          DateTime                      @updatedAt
+  hotel              Hotel                         @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  room               Room                          @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  stay               GuestStay                     @relation(fields: [stayId], references: [id], onDelete: Cascade)
+  session            GuestSession?                 @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  billingFolioItem   FolioItem?                    @relation("GuestBreakfastOrderBillingFolioItem", fields: [billingFolioItemId], references: [id], onDelete: SetNull)
+  items              GuestBreakfastOrderItem[]
+
+  @@unique([stayId, serviceDate])
+  @@index([hotelId, serviceDate, status])
+  @@index([roomId, serviceDate])
+  @@index([hotelId, stayId])
+  @@map("guest_breakfast_orders")
+}
+
+model GuestBreakfastOrderItem {
+  id                   String                    @id @default(cuid())
+  orderId              String
+  menuItemId           String?
+  itemNameSnapshot     String                    @db.VarChar(160)
+  categoryTypeSnapshot BreakfastMenuCategoryType
+  unitPriceSnapshot    Decimal                   @db.Decimal(12, 2)
+  quantity             Int                       @default(1)
+  lineTotalSnapshot    Decimal                   @db.Decimal(12, 2)
+  itemNote             String?                   @db.VarChar(300)
+  createdAt            DateTime                  @default(now())
+  order                GuestBreakfastOrder       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem             HotelBreakfastMenuItem?   @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([menuItemId])
+  @@map("guest_breakfast_order_items")
 }

@@ -87,7 +87,7 @@ export async function ensureDirectBookingConfig(txOrPrisma: PrismaExecutor, hote
       hotelId: hotel.id,
       isPublished: false,
       slug: candidateSlug,
-      autoAssignRoom: false,
+      autoAssignRoom: true,
       paymentMode: "PAY_AT_HOTEL",
     },
     update: {},

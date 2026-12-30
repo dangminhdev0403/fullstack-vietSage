@@ -20,6 +20,7 @@ import type {
   ChannexChannelUpdateInput,
   ChannexDoctorReport,
   ChannexMappingItem,
+  ChannexOtaProvidersResponse,
   ChannexPendingModification,
   ChannelConnection,
   CreateConnectionPayload,
@@ -384,6 +385,17 @@ export const channelManagerRepository = {
     return response.data;
   },
 
+  async getChannexOtaProviders(
+    hotelId: string,
+    scope: ChannelManagerRoleScope = "owner",
+  ): Promise<ChannexOtaProvidersResponse> {
+    const response = await requestInternalApiEnvelope<ChannexOtaProvidersResponse>(
+      `${basePath(hotelId, scope)}/channex/providers`,
+      { method: "GET" },
+    );
+    return response.data;
+  },
+
   async getChannexChannelCatalog(
     hotelId: string,
     scope: ChannelManagerRoleScope = "owner",
@@ -574,6 +586,7 @@ export const channelManagerRepository = {
     if (input.q) query.set("q", input.q);
     if (input.channel) query.set("channel", input.channel);
     if (input.status) query.set("status", input.status);
+    if (input.paymentCollect) query.set("paymentCollect", input.paymentCollect);
     const { data } = await requestInternalApiEnvelope<Omit<OtaBookingPage, "items"> & {
       items: BackendSimulatedBooking[];
     }>(

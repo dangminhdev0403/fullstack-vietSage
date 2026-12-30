@@ -60,6 +60,12 @@ type ShellCopy = {
   ctaBtn: string;
   footerTagline: string;
   footerCopyright: string;
+  contactHeading: string;
+  companyName: string;
+  addressLabel: string;
+  companyAddress: string;
+  emailLabel: string;
+  phoneLabel: string;
   footerCols: Array<{ heading: string; links: Array<{ label: string; href: string }> }>;
 };
 
@@ -116,14 +122,13 @@ const SHELL_COPY: Record<SupportedLocale, ShellCopy> = {
     ctaBtn: "Yêu cầu demo",
     footerTagline: "Nền tảng công nghệ tiên phong cho vận hành khách sạn và thương mại dịch vụ số.",
     footerCopyright: "© 2026 VietSage. Bảo lưu mọi quyền.",
+    contactHeading: "Thông tin liên hệ",
+    companyName: "Công ty TNHH Lingopia",
+    addressLabel: "Địa chỉ",
+    companyAddress: "Tầng 11, Tòa nhà đa năng số 169 Nguyễn Ngọc Vũ, Phường Yên Hòa, Hà Nội",
+    emailLabel: "Email",
+    phoneLabel: "Điện thoại",
     footerCols: [
-      {
-        heading: "Công ty",
-        links: [
-          { label: "Về chúng tôi", href: "/about" },
-          { label: "Liên hệ", href: "/contact" },
-        ],
-      },
       {
         heading: "Giải pháp",
         links: [
@@ -194,14 +199,13 @@ const SHELL_COPY: Record<SupportedLocale, ShellCopy> = {
     ctaBtn: "Request Demo",
     footerTagline: "Pioneering technology platform for hotel operations and digital commerce.",
     footerCopyright: "© 2026 VietSage. All rights reserved.",
+    contactHeading: "Contact",
+    companyName: "Lingopia Co., Ltd.",
+    addressLabel: "Address",
+    companyAddress: "11th Floor, Multi-purpose Building, 169 Nguyen Ngoc Vu Street, Yen Hoa Ward, Hanoi, Vietnam",
+    emailLabel: "Email",
+    phoneLabel: "Phone",
     footerCols: [
-      {
-        heading: "Company",
-        links: [
-          { label: "About Us", href: "/about" },
-          { label: "Contact", href: "/contact" },
-        ],
-      },
       {
         heading: "Solutions",
         links: [
@@ -272,14 +276,13 @@ const SHELL_COPY: Record<SupportedLocale, ShellCopy> = {
     ctaBtn: "预约演示",
     footerTagline: "引领酒店数智化运营与数字化商业的科技平台。",
     footerCopyright: "© 2026 VietSage. 保留所有权利。",
+    contactHeading: "联系我们",
+    companyName: "Lingopia 有限公司",
+    addressLabel: "地址",
+    companyAddress: "越南河内市安和坊阮玉武街169号多功能大楼11层",
+    emailLabel: "邮箱",
+    phoneLabel: "电话",
     footerCols: [
-      {
-        heading: "关于",
-        links: [
-          { label: "关于我们", href: "/about" },
-          { label: "联系我们", href: "/contact" },
-        ],
-      },
       {
         heading: "解决方案",
         links: [
@@ -348,14 +351,13 @@ const SHELL_COPY: Record<SupportedLocale, ShellCopy> = {
     ctaBtn: "데모 신청",
     footerTagline: "호텔 운영 및 디지털 상거래를 선도하는 기술 플랫폼.",
     footerCopyright: "© 2026 VietSage. All rights reserved.",
+    contactHeading: "연락처",
+    companyName: "Lingopia Co., Ltd.",
+    addressLabel: "주소",
+    companyAddress: "베트남 하노이시 옌호아구 응우옌 응옥 부 거리 169 다목적 빌딩 11층",
+    emailLabel: "이메일",
+    phoneLabel: "전화",
     footerCols: [
-      {
-        heading: "회사",
-        links: [
-          { label: "회사 소개", href: "/about" },
-          { label: "문의하기", href: "/contact" },
-        ],
-      },
       {
         heading: "솔루션",
         links: [
@@ -424,14 +426,13 @@ const SHELL_COPY: Record<SupportedLocale, ShellCopy> = {
     ctaBtn: "Запросить демо",
     footerTagline: "Передовая технологическая платформа для гостиничного бизнеса и цифровой коммерции.",
     footerCopyright: "© 2026 VietSage. Все права защищены.",
+    contactHeading: "Контакты",
+    companyName: "Lingopia Co., Ltd.",
+    addressLabel: "Адрес",
+    companyAddress: "11-й этаж, многофункциональное здание, 169 Nguyen Ngoc Vu, район Йенхоа, Ханой, Вьетнам",
+    emailLabel: "Email",
+    phoneLabel: "Телефон",
     footerCols: [
-      {
-        heading: "Компания",
-        links: [
-          { label: "О нас", href: "/about" },
-          { label: "Контакты", href: "/contact" },
-        ],
-      },
       {
         heading: "Решения",
         links: [
@@ -500,14 +501,13 @@ const SHELL_COPY: Record<SupportedLocale, ShellCopy> = {
     ctaBtn: "डेमो का अनुरोध करें",
     footerTagline: "होटल संचालन और डिजिटल वाणिज्य के लिए अग्रणी प्रौद्योगिकी मंच।",
     footerCopyright: "© 2026 VietSage. सर्वाधिकार सुरक्षित।",
+    contactHeading: "संपर्क जानकारी",
+    companyName: "Lingopia Co., Ltd.",
+    addressLabel: "पता",
+    companyAddress: "11वीं मंजिल, बहुउद्देश्यीय भवन, 169 Nguyen Ngoc Vu, Yen Hoa वार्ड, हनोई, वियतनाम",
+    emailLabel: "ईमेल",
+    phoneLabel: "फ़ोन",
     footerCols: [
-      {
-        heading: "कंपनी",
-        links: [
-          { label: "हमारे बारे में", href: "/about" },
-          { label: "संपर्क करें", href: "/contact" },
-        ],
-      },
       {
         heading: "समाधान",
         links: [
@@ -585,7 +585,7 @@ export function MarketingShell({
         </nav>
       )}
       {children}
-      <Footer locale={activeLocale} />
+      <MarketingFooter locale={activeLocale} />
       <PublicLocalMateChat locale={activeLocale} onLocaleChange={onLocaleChange} />
     </MarketingMotionRoot>
   );
@@ -835,15 +835,15 @@ export function CTA({ locale = "vi" }: { locale?: MarketingLocale } = {}) {
   );
 }
 
-function Footer({ locale = "vi" }: { locale?: MarketingLocale }) {
+export function MarketingFooter({ locale = "vi" }: { locale?: MarketingLocale }) {
   const activeLocale = normalizeLocale(locale);
   const t = SHELL_COPY[activeLocale] ?? SHELL_COPY.vi;
   const cols = t.footerCols;
 
   return (
     <footer className="border-t border-[#C7A45B]/25 bg-[#0D4835] px-5 py-12 text-white lg:px-8">
-      <div className="mx-auto grid max-w-7xl gap-8 md:grid-cols-[1.2fr_2fr]">
-        <div>
+      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-12 lg:gap-8">
+        <div className="sm:col-span-2 lg:col-span-4">
           <VietSageBrand
             variant="wordmark"
             className="rounded-xl px-3 py-2"
@@ -856,10 +856,10 @@ function Footer({ locale = "vi" }: { locale?: MarketingLocale }) {
             {t.footerCopyright}
           </p>
         </div>
-        <div className="grid gap-6 sm:grid-cols-3">
+
           {cols.map((col) => (
-            <div key={col.heading}>
-              <h3 className="text-sm font-bold text-[#E8D5A7]">{col.heading}</h3>
+            <div key={col.heading} className="lg:col-span-2">
+              <h3 className="text-sm font-bold text-[#E8D5A7] text-balance">{col.heading}</h3>
               <div className="mt-4 space-y-2.5">
                 {col.links.map((link) => (
                   <Link key={link.label} href={link.href} className="block text-sm text-[#F8F5EC]/75 hover:text-[#E8D5A7] transition-colors">
@@ -869,7 +869,34 @@ function Footer({ locale = "vi" }: { locale?: MarketingLocale }) {
               </div>
             </div>
           ))}
-        </div>
+          <div className="sm:col-span-2 lg:col-span-4">
+            <h3 className="text-sm font-bold text-[#E8D5A7] text-balance">{t.contactHeading}</h3>
+            <div className="mt-4 space-y-2.5 text-[0.9375rem] text-[#F8F5EC]/80">
+              <p className="text-base font-semibold text-white">{t.companyName}</p>
+              <div className="flex items-start gap-1.5 leading-relaxed">
+                <span className="shrink-0 font-semibold text-[#E8D5A7]">{t.addressLabel}:</span>
+                <span className="text-pretty">{t.companyAddress}</span>
+              </div>
+              <p>
+                <span className="font-semibold text-[#E8D5A7]">{t.phoneLabel}: </span>
+                <a
+                  href="tel:0912345363"
+                  className="whitespace-nowrap text-white/90 transition-colors hover:text-[#E8D5A7]"
+                >
+                  0912345.363
+                </a>
+              </p>
+              <p>
+                <span className="font-semibold text-[#E8D5A7]">{t.emailLabel}: </span>
+                <a
+                  href="mailto:congnghesovn247@gmail.com"
+                  className="break-words text-white/90 transition-colors hover:text-[#E8D5A7]"
+                >
+                  congnghesovn247@gmail.com
+                </a>
+              </p>
+            </div>
+          </div>
       </div>
     </footer>
   );

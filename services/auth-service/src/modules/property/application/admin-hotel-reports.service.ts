@@ -44,6 +44,7 @@ export interface AdminHotelReportOverviewItem {
   hotelId: string;
   code: string;
   name: string;
+  ownerName?: string | null;
   status: string;
   province: string | null;
   area: string | null;
@@ -383,6 +384,22 @@ export class AdminHotelReportsService {
         status: true,
         province: true,
         area: true,
+        tenant: {
+          select: {
+            name: true,
+            tenantUsers: {
+              orderBy: { createdAt: "asc" },
+              take: 1,
+              select: {
+                user: {
+                  select: {
+                    fullName: true,
+                  },
+                },
+              },
+            },
+          },
+        },
       },
       orderBy: { name: "asc" },
     });
@@ -589,10 +606,16 @@ export class AdminHotelReportsService {
         expectedArrivalsCount,
       });
 
+      const ownerName =
+        hotel.tenant?.tenantUsers?.[0]?.user?.fullName?.trim() ||
+        hotel.tenant?.name?.trim() ||
+        null;
+
       return {
         hotelId: hotel.id,
         code: hotel.code,
         name: hotel.name,
+        ownerName,
         status: hotel.status,
         province: hotel.province,
         area: hotel.area,

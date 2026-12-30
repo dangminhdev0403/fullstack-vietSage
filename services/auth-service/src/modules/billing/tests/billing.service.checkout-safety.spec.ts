@@ -4271,4 +4271,41 @@ describe("Hourly checkout effectiveCheckOutAt & audit timing", () => {
       billingService.issueInvoice("user-1", "role-1", "hotel-1", "folio-ota-unreconciled"),
     ).rejects.toThrow("OTA_PAYMENT_RECONCILIATION_REQUIRED");
   });
+
+  it("calculateEstimatedRoomCharge preserves prior room rate and applies new rate from room-move date (2M + 1.5M = 3.5M)", () => {
+    const service = createService({});
+    const folio = {
+      currency: "VND",
+      metadataJson: {
+        roomRateSegments: [
+          { effectiveFromYmd: "2026-12-27", nightlyRate: 1000000, roomNumber: "101" },
+          { effectiveFromYmd: "2026-12-29", nightlyRate: 1500000, roomNumber: "102" },
+        ],
+      },
+      room: { roomNumber: "102", price: 1500000 },
+      stay: {
+        checkedInAt: new Date("2026-12-27T07:00:00Z"),
+        plannedCheckInAt: new Date("2026-12-27T07:00:00Z"),
+        plannedCheckOutAt: new Date("2026-12-30T05:00:00Z"),
+        nightlyRateSnapshot: 1500000,
+      },
+    };
+
+    const fullStay = service.calculateEstimatedRoomCharge(folio);
+    expect(fullStay.nights).toBe(3);
+    expect(fullStay.subtotal.toNumber()).toBe(3500000);
+
+    const earlyAfter2Nights = service.calculateEstimatedRoomCharge(
+      {
+        ...folio,
+        stay: {
+          ...folio.stay,
+          checkedOutAt: new Date("2026-12-29T04:00:00Z"),
+        },
+      },
+      { isEarlyDeparture: true },
+    );
+    expect(earlyAfter2Nights.nights).toBe(2);
+    expect(earlyAfter2Nights.subtotal.toNumber()).toBe(2000000);
+  });
 });

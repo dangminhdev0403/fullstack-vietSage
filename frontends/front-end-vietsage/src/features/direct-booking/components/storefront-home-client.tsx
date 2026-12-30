@@ -33,8 +33,8 @@ export function StorefrontHomeClient() {
 
       <main className="flex-1">
         {/* Hero Section */}
-        <section className="relative overflow-hidden border-b border-outline-variant bg-on-surface text-white">
-          <div className="absolute inset-0">
+        <section className="relative z-20 border-b border-outline-variant bg-on-surface text-white">
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
             <Image
               src="/images/hero-cover.jpg"
               alt="VietSage Booking Resort"
@@ -70,7 +70,7 @@ export function StorefrontHomeClient() {
             </div>
 
             <div className="mt-10">
-              <SearchBar cities={data?.cities ?? []} />
+              <SearchBar cities={data?.cities ?? []} hotels={data?.items ?? []} />
             </div>
           </div>
         </section>

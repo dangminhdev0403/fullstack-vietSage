@@ -55,8 +55,6 @@ const restoreTables = [
   "BookingPaymentAllocation",
   "HotelInventoryOpeningBalance",
   "HotelInventoryTransaction",
-  "HotelExpense",
-  "HotelExpensePayment",
   "HotelRevenueDebtCarryover",
   "HotelRevenueNote",
   "HotelRevenueEntry",

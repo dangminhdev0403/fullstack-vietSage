@@ -776,7 +776,9 @@ export class HotelOpsService {
       guestPhone?: string;
       nightlyRateSnapshot?: number;
       roomId?: string;
-      previousRoomStatus?: "PROCESSING" | "AVAILABLE";
+      previousRoomStatus?: "PROCESSING" | "AVAILABLE" | "BLOCKED";
+      roomMovePricingMode?: "KEEP_CURRENT" | "APPLY_FROM_TODAY";
+      newNightlyRate?: number;
       expectedUpdatedAt?: string;
     },
     accessToken?: string,

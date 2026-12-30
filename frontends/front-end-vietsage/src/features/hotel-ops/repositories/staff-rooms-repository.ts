@@ -42,6 +42,7 @@ export type StaffRoomsListInput = Readonly<{
   type?: string;
   vipOnly?: boolean;
   businessDate?: string;
+  businessEndDate?: string;
 }>;
 
 export type { StayFolioContext } from "../types/hotel-ops-contract";
@@ -372,7 +373,9 @@ export const staffRoomsRepository = {
       guestPhone?: string;
       nightlyRateSnapshot?: number;
       roomId?: string;
-      previousRoomStatus?: "PROCESSING" | "AVAILABLE";
+      previousRoomStatus?: "PROCESSING" | "AVAILABLE" | "BLOCKED";
+      roomMovePricingMode?: "KEEP_CURRENT" | "APPLY_FROM_TODAY";
+      newNightlyRate?: number;
       expectedUpdatedAt?: string | null;
     },
     signal?: AbortSignal,
@@ -412,6 +415,7 @@ export const staffRoomsRepository = {
     if (input?.roomTypeId) params.set("roomTypeId", input.roomTypeId);
     if (input?.vipOnly) params.set("vipOnly", "true");
     if (input?.businessDate) params.set("businessDate", input.businessDate);
+    if (input?.businessEndDate) params.set("businessEndDate", input.businessEndDate);
 
     const qs = params.toString();
     const response = await requestInternalApiEnvelope<

@@ -588,7 +588,7 @@ export function LocalMateKnowledgeView() {
         <button
           type="button"
           onClick={handleOpenCreateModal}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4.5 text-base font-semibold text-white shadow-xs transition-all hover:bg-emerald-700 active:scale-[0.98] shrink-0 cursor-pointer"
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4.5 text-base font-semibold text-white shadow-xs shadow-emerald-600/20 transition-all hover:bg-emerald-500 active:scale-[0.98] shrink-0 cursor-pointer"
         >
           <VsIcon name="add" className="text-lg" />
           <span>Thêm lịch trình mới</span>
@@ -796,7 +796,7 @@ export function LocalMateKnowledgeView() {
             <button
               type="button"
               onClick={() => refetch()}
-              className="mt-3 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition-all cursor-pointer"
+              className="mt-3 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs shadow-emerald-600/20 hover:bg-emerald-500 transition-all cursor-pointer"
             >
               Thử lại
             </button>
@@ -821,7 +821,7 @@ export function LocalMateKnowledgeView() {
               <button
                 type="button"
                 onClick={handleOpenCreateModal}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition-all cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs shadow-emerald-600/20 hover:bg-emerald-500 transition-all cursor-pointer"
               >
                 <VsIcon name="add" className="text-base" />
                 <span>Thêm lịch trình mới</span>
@@ -842,7 +842,30 @@ export function LocalMateKnowledgeView() {
                 const province = tour.province || (tour.provinceCode && PROVINCE_MAP[tour.provinceCode]?.name) || "Chưa phân loại";
                 const scope = tour.tourScope ? TOUR_SCOPE_MAP[tour.tourScope]?.shortLabel : undefined;
                 return (
-                  <tr key={tour.id} className="align-middle hover:bg-stone-50">
+                  <tr
+                    key={tour.id}
+                    tabIndex={0}
+                    onClick={(e) => {
+                      const target = e.target as HTMLElement | null;
+                      if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                        return;
+                      }
+                      if (openingTourId !== null) return;
+                      void openTour(tour.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        const target = e.target as HTMLElement | null;
+                        if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                          return;
+                        }
+                        e.preventDefault();
+                        if (openingTourId !== null) return;
+                        void openTour(tour.id);
+                      }
+                    }}
+                    className="cursor-pointer align-middle transition-colors hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-emerald-700"
+                  >
                     <td className="px-3 py-2 sm:px-5">
                       <button type="button" onClick={() => void openTour(tour.id)}
                         disabled={openingTourId !== null}
@@ -1305,7 +1328,7 @@ export function LocalMateKnowledgeView() {
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-6 py-2 text-sm font-medium text-white shadow-xs hover:shadow-sm disabled:opacity-50 transition-all cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-6 py-2 text-sm font-medium text-white shadow-xs shadow-emerald-600/20 hover:shadow-sm disabled:opacity-50 transition-all cursor-pointer"
                 >
                   <VsIcon name={editingTourId ? "save" : "check"} className="text-base" />
                   <span>{isSaving ? "Đang lưu..." : editingTourId ? "Lưu thay đổi" : "Tạo lịch trình"}</span>

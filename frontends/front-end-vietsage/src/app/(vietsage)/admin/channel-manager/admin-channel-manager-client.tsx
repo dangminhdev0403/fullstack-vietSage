@@ -907,7 +907,7 @@ export function AdminChannelManagerClient({
             <button
               type="button"
               onClick={() => void refetch()}
-              className="mt-4 min-h-11 inline-flex items-center gap-2 rounded-xl bg-[#24473d] px-5 py-2 text-sm font-bold text-[#fff8e8] shadow-xs transition hover:bg-[#1a352d] focus:outline-none focus:ring-2 focus:ring-[#24473d]/30"
+              className="mt-4 min-h-11 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-bold text-white shadow-xs shadow-emerald-600/20 transition hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/30"
             >
               <VsIcon name="refresh" className="text-base" />
               <span>Thử lại</span>
@@ -924,8 +924,8 @@ export function AdminChannelManagerClient({
             <h3 className="mt-4 text-lg font-bold text-[#17201b]">
               Chưa có khách sạn nào trong hệ thống
             </h3>
-            <p className="mt-1 text-sm text-[#69726b]">
-              Vui lòng tạo khách sạn tại trang Quản trị Khách sạn trước khi vận hành Channel Manager.
+            <p className="mt-1 text-pretty text-sm text-[#69726b]">
+              Tạo khách sạn tại Quản trị Khách sạn trước khi kết nối kênh bán.
             </p>
           </div>
         )}
@@ -953,7 +953,7 @@ export function AdminChannelManagerClient({
         )}
 
         {!isLoading && !isError && items.length > 0 && (
-          <table className="w-full table-fixed text-left text-sm text-[#17201b]">
+          <table className="w-full table-fixed text-center text-sm text-[#17201b]">
             <thead className="border-b border-[#e5dcd0] bg-[#f8f5ee] text-[#384d42]">
               <tr>
                 <th scope="col" className="px-3 py-3 sm:px-5">Khách sạn</th>
@@ -963,10 +963,31 @@ export function AdminChannelManagerClient({
             </thead>
             <tbody className="divide-y divide-[#f0eae0]">
               {items.map((item) => (
-                <tr key={item.hotelId} className="align-middle hover:bg-[#fcfaf7]">
+                <tr
+                  key={item.hotelId}
+                  tabIndex={0}
+                  onClick={(e) => {
+                    const target = e.target as HTMLElement | null;
+                    if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                      return;
+                    }
+                    handleOpenHotel(item, "OVERVIEW");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      const target = e.target as HTMLElement | null;
+                      if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                        return;
+                      }
+                      e.preventDefault();
+                      handleOpenHotel(item, "OVERVIEW");
+                    }
+                  }}
+                  className="cursor-pointer align-middle transition-colors hover:bg-[#fcfaf7] focus-visible:outline-2 focus-visible:outline-emerald-700"
+                >
                   <td className="break-words px-3 py-2 sm:px-5">
                     <button type="button" onClick={() => handleOpenHotel(item, "OVERVIEW")}
-                      className="min-h-11 rounded-md text-left font-semibold text-[#24473d] hover:underline focus-visible:outline-2">
+                      className="min-h-11 rounded-md text-center font-semibold text-[#24473d] hover:underline focus-visible:outline-2">
                       {item.hotelName}
                     </button>
                     <p className="text-sm text-[#485951]">{item.hotelCode}</p>
@@ -978,7 +999,7 @@ export function AdminChannelManagerClient({
                     ) : null}
                     {item.state !== "ACTIVE" || item.primaryIssueCode ? (
                       <button type="button" onClick={() => handleOpenHotel(item)}
-                        className="min-h-11 rounded-md text-left font-semibold text-[#24473d] hover:underline focus-visible:outline-2">
+                        className="min-h-11 rounded-md text-center font-semibold text-[#24473d] hover:underline focus-visible:outline-2">
                         {getPrimaryActionLabel(item.state, item.primaryIssueCode)}
                       </button>
                     ) : null}
@@ -1060,7 +1081,7 @@ export function AdminChannelManagerClient({
                 onClick={() => setDbPublishFilter(f.id)}
                 className={`min-h-9 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap cursor-pointer ${
                   dbPublishFilter === f.id
-                    ? "border-[#24473d] bg-[#24473d] text-white"
+                    ? "border-emerald-600 bg-emerald-600 text-white"
                     : "border-[#e8dfd1] bg-[#fbf8f2] text-[#4a554e] hover:bg-[#f2ebe0]"
                 }`}
               >
@@ -1115,14 +1136,14 @@ export function AdminChannelManagerClient({
           </div>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-[#e8dfd1]">
-            <table className="w-full border-collapse text-left text-sm">
+            <table className="w-full border-collapse text-center text-sm">
               <thead className="bg-[#fbf8f2] text-xs font-bold uppercase tracking-wider text-[#4a554e]">
                 <tr className="border-b border-[#e8dfd1]">
                   <th className="px-4 py-3 whitespace-nowrap">Khách sạn</th>
                   <th className="px-4 py-3 whitespace-nowrap">Hạng phòng mở bán</th>
                   <th className="px-4 py-3 whitespace-nowrap">Đơn 30 ngày</th>
                   <th className="px-4 py-3 whitespace-nowrap">Trạng thái mở bán</th>
-                  <th className="px-4 py-3 text-right whitespace-nowrap">Thao tác</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#efe8dc]">
@@ -1174,7 +1195,7 @@ export function AdminChannelManagerClient({
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <td className="px-4 py-3 whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => {

@@ -39,6 +39,18 @@ describe("aggregateMarket VIETSAGE_BOOKING attribution", () => {
           bookings: 1,
           guests: 2,
         },
+        {
+          booking: {
+            reservationCode: "RES-EXCEL",
+            bookingChannel: "Agoda",
+            sourceCategory: "OTA",
+          },
+          actual: 500_000,
+          actualRoom: 500_000,
+          sold: 1,
+          bookings: 1,
+          guests: 1,
+        },
       ],
       new Map(),
     );
@@ -62,7 +74,7 @@ describe("aggregateMarket VIETSAGE_BOOKING attribution", () => {
       sourceKey: "OTA_AGODA",
       sourceName: "Agoda",
       sourceType: "OTA",
-      actualRevenue: 3_000_000,
+      actualRevenue: 3_500_000,
     });
   });
 });

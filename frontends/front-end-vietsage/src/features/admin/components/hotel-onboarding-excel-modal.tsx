@@ -3,7 +3,12 @@
 import { useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
-import { showErrorAlert, showSuccessAlert } from "@/libs/swal";
+import {
+  showConfirmDialog,
+  showErrorAlert,
+  showSuccessAlert,
+  showWarningAlert,
+} from "@/libs/swal";
 import { hotelOnboardingExcelResource } from "../resources/hotel-onboarding-excel-resource";
 import {
   ONBOARDING_PROPERTY_TYPES,
@@ -116,8 +121,13 @@ export function HotelOnboardingExcelModal({
     try {
       const tpl = await templateMutation.mutateAsync(undefined);
       triggerBase64Download(tpl);
+      await showSuccessAlert(
+        "Tải file mẫu thành công",
+        `Đã tải xuống file mẫu "${tpl.fileName}".`,
+      );
     } catch (error) {
       await showErrorAlert(
+        "Không thể tải file mẫu",
         error instanceof Error ? error.message : "Không thể tải file Excel mẫu.",
       );
     }
@@ -128,12 +138,12 @@ export function HotelOnboardingExcelModal({
     if (!file) return;
 
     if (!file.name.toLowerCase().endsWith(".xlsx")) {
-      await showErrorAlert("Chỉ hỗ trợ file Excel định dạng .xlsx.");
+      await showErrorAlert("Định dạng chưa hỗ trợ", "Chỉ hỗ trợ file Excel định dạng .xlsx.");
       event.target.value = "";
       return;
     }
     if (file.size > MAX_FILE_BYTES) {
-      await showErrorAlert("Dung lượng file Excel vượt quá giới hạn 5MB.");
+      await showErrorAlert("Dung lượng quá lớn", "Dung lượng file Excel vượt quá giới hạn 5MB.");
       event.target.value = "";
       return;
     }
@@ -150,8 +160,21 @@ export function HotelOnboardingExcelModal({
       setSkipInvalidRoomRows(false);
       setCommitResult(null);
       setActiveTab(result.summary.errorCount > 0 ? "issues" : "hotel");
+      const bookingCount = result.payload.bookingRows?.length ?? 0;
+      if (result.summary.errorCount > 0 || result.summary.warningCount > 0) {
+        await showWarningAlert(
+          "Cần kiểm tra lại dữ liệu Excel",
+          `Đã đọc ${result.payload.accounts.length} tài khoản, ${result.summary.totalRooms} phòng và ${bookingCount} lượt đặt phòng. Phát hiện ${result.summary.errorCount} lỗi và ${result.summary.warningCount} cảnh báo.`,
+        );
+      } else {
+        await showSuccessAlert(
+          "Đọc file onboarding thành công",
+          `Sẵn sàng khởi tạo ${result.payload.hotel.name} với ${result.payload.accounts.length} tài khoản, ${result.summary.totalRooms} phòng và ${bookingCount} lượt đặt phòng.`,
+        );
+      }
     } catch (error) {
       await showErrorAlert(
+        "Không thể đọc file Excel",
         error instanceof Error ? error.message : "Không thể phân tích file Excel onboarding.",
       );
     }
@@ -165,9 +188,21 @@ export function HotelOnboardingExcelModal({
       setDraft(result.payload);
       setIsDirty(false);
       if (!result.summary.canCommitPartial) setSkipInvalidRoomRows(false);
-      if (result.summary.errorCount > 0) setActiveTab("issues");
+      if (result.summary.errorCount > 0) {
+        setActiveTab("issues");
+        await showWarningAlert(
+          "Vẫn còn lỗi cần xử lý",
+          `Phát hiện ${result.summary.errorCount} lỗi và ${result.summary.warningCount} cảnh báo. Vui lòng xem chi tiết ở tab Lỗi & Cảnh báo.`,
+        );
+      } else {
+        await showSuccessAlert(
+          "Kiểm tra lại dữ liệu hợp lệ",
+          "Dữ liệu khách sạn, tài khoản và phòng đã hợp lệ để khởi tạo.",
+        );
+      }
     } catch (error) {
       await showErrorAlert(
+        "Không thể kiểm tra lại dữ liệu",
         error instanceof Error ? error.message : "Không thể kiểm tra lại dữ liệu.",
       );
     }
@@ -175,6 +210,23 @@ export function HotelOnboardingExcelModal({
 
   const handleCommit = async () => {
     if (!draft) return;
+    const validRoomCount = skipInvalidRoomRows
+      ? (preview?.summary.validRoomRowCount ?? draft.roomRows.length)
+      : (preview?.summary.totalRooms ?? draft.roomRows.length);
+    const decision = await showConfirmDialog({
+      title: "Xác nhận khởi tạo khách sạn từ Excel",
+      details: [
+        { label: "Tên cơ sở", value: draft.hotel.name },
+        { label: "Số tài khoản", value: draft.accounts.length },
+        { label: "Số phòng", value: validRoomCount },
+        { label: "Lượt đặt phòng", value: draft.bookingRows?.length ?? 0 },
+      ],
+      confirmText: "Khởi tạo ngay",
+      cancelText: "Quay lại",
+      reverseButtons: false,
+    });
+    if (!decision.isConfirmed) return;
+
     try {
       const result = await commitMutation.mutateAsync({
         payload: draft,
@@ -188,6 +240,7 @@ export function HotelOnboardingExcelModal({
       );
     } catch (error) {
       await showErrorAlert(
+        "Khởi tạo khách sạn thất bại",
         error instanceof Error ? error.message : "Không thể khởi tạo khách sạn từ dữ liệu này.",
       );
     }
@@ -211,8 +264,15 @@ export function HotelOnboardingExcelModal({
       await navigator.clipboard.writeText(lines.join("\n"));
       setCopiedCredentials(true);
       setTimeout(() => setCopiedCredentials(false), 2500);
+      await showSuccessAlert(
+        "Đã sao chép thông tin bàn giao",
+        "Thông tin đăng nhập và tóm tắt khởi tạo đã được sao chép vào bộ nhớ tạm.",
+      );
     } catch {
-      await showErrorAlert("Không thể sao chép tự động. Vui lòng bôi đen và copy thủ công.");
+      await showErrorAlert(
+        "Không thể sao chép tự động",
+        "Vui lòng bôi đen và copy thủ công thông tin bàn giao.",
+      );
     }
   };
 
@@ -1160,9 +1220,9 @@ export function HotelOnboardingExcelModal({
                   type="button"
                   onClick={handleCommit}
                   disabled={!canSubmit}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#24473d] px-5 py-2.5 text-sm font-semibold text-[#fff8e8] shadow-sm transition-colors hover:bg-[#1a352d] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs shadow-emerald-600/20 transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <VsIcon name="rocket_launch" className="text-base text-[#e8b363]" />
+                  <VsIcon name="rocket_launch" className="text-base" />
                   {commitMutation.isPending
                     ? "Đang khởi tạo..."
                     : skipInvalidRoomRows && preview.summary.canCommitPartial

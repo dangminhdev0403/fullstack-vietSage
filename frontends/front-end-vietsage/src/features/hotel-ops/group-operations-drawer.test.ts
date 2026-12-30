@@ -121,9 +121,9 @@ test("GroupOperationsDrawer satisfies UI Design Gate standards", () => {
   assert.doesNotMatch(drawerSource, /02\s*\/\s*/);
 });
 
-test("FrontDeskPage separates individual and group bookings cleanly under 'Khách hàng đặt phòng'", () => {
+test("FrontDeskPage separates individual and group bookings cleanly under 'Khách đặt phòng'", () => {
   // Clean 2-case separation: individual bookings vs group bookings
-  assert.match(frontDeskPageSource, /<span>Khách hàng đặt phòng<\/span>/);
+  assert.match(frontDeskPageSource, /<span>Khách đặt phòng<\/span>/);
   assert.match(frontDeskPageSource, /Khách lẻ/);
   assert.match(frontDeskPageSource, /tab === "groups"/);
   assert.match(frontDeskPageSource, /view: isGroupTab \? "group-bookings" : "individual-bookings"/);

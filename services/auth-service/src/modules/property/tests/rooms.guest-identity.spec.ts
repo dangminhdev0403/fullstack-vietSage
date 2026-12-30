@@ -12,7 +12,7 @@ const stayInput = {
 
 describe("guest stay CCCD identity", () => {
   it("infers citizenship from reliable check-in data and fails closed on ambiguity", () => {
-    expect(inferCitizenshipKind({ identityNumber: "034205005951" })).toBe("VIETNAMESE");
+    expect(inferCitizenshipKind({ identityNumber: "034205000001" })).toBe("VIETNAMESE");
     expect(inferCitizenshipKind({ nationality: "VNM", identityNumber: "P1234567" })).toBe(
       "VIETNAMESE",
     );
@@ -21,11 +21,11 @@ describe("guest stay CCCD identity", () => {
     );
     expect(inferCitizenshipKind({ identityNumber: "P1234567" })).toBeNull();
     expect(
-      inferCitizenshipKind({ nationality: "Hoa Kỳ", identityNumber: "034205005951" }),
+      inferCitizenshipKind({ nationality: "Hoa Kỳ", identityNumber: "034205000001" }),
     ).toBeNull();
   });
 
-  it.each(["123456789", " 034205005951 "])(
+  it.each(["123456789", " 034205000001 "])(
     "accepts and trims a valid identity number: %s",
     (value) => {
       expect(
@@ -115,7 +115,7 @@ describe("guest stay CCCD identity", () => {
       hotelId: "hotel-1",
       roomId: "room-1",
       guestDisplayName: "Nguyen Van A",
-      guestIdentityNumber: "034205005951",
+      guestIdentityNumber: "034205000001",
       plannedCheckInAt: new Date(stayInput.plannedCheckInAt),
       plannedCheckOutAt: new Date(stayInput.plannedCheckOutAt),
       createdByUserId: "staff-1",
@@ -126,7 +126,7 @@ describe("guest stay CCCD identity", () => {
 
     expect(tx.guestStay.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ guestIdentityNumber: "034205005951" }),
+        data: expect.objectContaining({ guestIdentityNumber: "034205000001" }),
       }),
     );
   });
@@ -134,7 +134,7 @@ describe("guest stay CCCD identity", () => {
   it("accepts and persists optional guest identity attributes", async () => {
     const fullPayload = {
       ...stayInput,
-      guestIdentityNumber: "034205005951",
+      guestIdentityNumber: "034205000001",
       guestDateOfBirth: "1990-01-01",
       guestGender: "Nam",
       guestNationality: "Việt Nam",
@@ -172,7 +172,7 @@ describe("guest stay CCCD identity", () => {
       hotelId: "hotel-1",
       roomId: "room-1",
       guestDisplayName: "Nguyen Van A",
-      guestIdentityNumber: "034205005951",
+      guestIdentityNumber: "034205000001",
       guestDateOfBirth: "1990-01-01",
       guestGender: "Nam",
       guestNationality: "Việt Nam",
@@ -188,7 +188,7 @@ describe("guest stay CCCD identity", () => {
     expect(tx.guestStay.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          guestIdentityNumber: "034205005951",
+          guestIdentityNumber: "034205000001",
           guestDateOfBirth: "1990-01-01",
           guestGender: "Nam",
           guestNationality: "Việt Nam",
@@ -225,7 +225,7 @@ describe("guest stay CCCD identity", () => {
       hotelId: "hotel-1",
       roomId: "room-1",
       guestDisplayName: "Nguyen Van A",
-      guestIdentityNumber: "034205005951",
+      guestIdentityNumber: "034205000001",
       guestNationality: "Việt Nam",
       guestResidencePlace: "Lào Cai",
       occupants: [

@@ -40,8 +40,8 @@ export function AdminStaffClient({ tenantOptions, initialTenantId, canManageStaf
 
   if (tenantOptions.length === 0) {
     return (
-      <div className="rounded-xl border border-[var(--outline-variant)] bg-white p-8 text-center text-sm text-[var(--on-surface-variant)]">
-        Chưa có tổ chức (tenant) nào trong hệ thống để quản lý nhân viên.
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
+        Chưa có tổ chức nào để quản lý nhân viên.
       </div>
     );
   }
@@ -49,21 +49,21 @@ export function AdminStaffClient({ tenantOptions, initialTenantId, canManageStaf
   return (
     <div className="space-y-6">
       {tenantOptions.length > 1 ? (
-        <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-[var(--outline-variant)] bg-white p-4 shadow-xs">
+        <section className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--secondary-container)] text-[var(--on-secondary-container)]">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
               <VsIcon name="domain" className="text-xl" />
             </span>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-[var(--secondary)]">Phạm vi tổ chức</p>
-              <p className="text-sm font-semibold text-[var(--primary)]">Chọn tổ chức để xem và quản lý nhân sự:</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Tổ chức</p>
+              <p className="text-sm font-semibold text-slate-900">Chọn tổ chức quản lý nhân sự</p>
             </div>
           </div>
           <div className="w-full sm:w-80">
             <select
               value={tenantId}
               onChange={(e) => handleTenantChange(e.target.value)}
-              className="min-h-11 w-full rounded-lg border border-[var(--outline-variant)] bg-white px-3 text-sm font-medium text-[var(--primary)] transition-colors focus:border-[var(--primary)] focus:outline-none"
+              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 transition-colors focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
             >
               {tenantOptions.map((tenant) => (
                 <option key={tenant.id} value={tenant.id}>
@@ -74,13 +74,13 @@ export function AdminStaffClient({ tenantOptions, initialTenantId, canManageStaf
           </div>
         </section>
       ) : tenantOptions.length === 1 ? (
-        <section className="flex items-center gap-3 rounded-xl border border-[var(--outline-variant)] bg-white px-4 py-3 shadow-xs">
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--surface-container)] text-[var(--primary)]">
+        <section className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
             <VsIcon name="domain" className="text-lg" />
           </span>
           <div>
-            <p className="text-xs font-medium text-[var(--on-surface-variant)]">Tổ chức quản lý</p>
-            <p className="text-sm font-semibold text-[var(--primary)]">
+            <p className="text-xs font-medium text-slate-500">Tổ chức quản lý</p>
+            <p className="text-sm font-semibold text-slate-900">
               {tenantOptions[0].code ? `${tenantOptions[0].code} · ` : ""}{formatTenantDisplayName(tenantOptions[0].name, tenantOptions[0].code)}
             </p>
           </div>

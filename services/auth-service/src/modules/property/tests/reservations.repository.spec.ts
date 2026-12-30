@@ -81,6 +81,7 @@ describe("ReservationsRepository arrival reads", () => {
           { guestDisplayName: { contains: "Minh", mode: "insensitive" } },
           { guestPhone: { contains: "Minh" } },
           { reservationCode: { contains: "Minh", mode: "insensitive" } },
+          { externalBookingCode: { contains: "Minh", mode: "insensitive" } },
           { groupCode: { contains: "Minh", mode: "insensitive" } },
           { room: { roomNumber: { contains: "Minh", mode: "insensitive" } } },
         ],
@@ -112,6 +113,7 @@ describe("ReservationsRepository arrival reads", () => {
           { guestDisplayName: { contains: "VSH_GROUP_0017", mode: "insensitive" } },
           { guestPhone: { contains: "VSH_GROUP_0017" } },
           { reservationCode: { contains: "VSH_GROUP_0017", mode: "insensitive" } },
+          { externalBookingCode: { contains: "VSH_GROUP_0017", mode: "insensitive" } },
           { groupCode: { contains: "VSH_GROUP_0017", mode: "insensitive" } },
           { room: { roomNumber: { contains: "VSH_GROUP_0017", mode: "insensitive" } } },
         ],
@@ -150,6 +152,7 @@ describe("ReservationsRepository arrival reads", () => {
           { guestDisplayName: { contains: "GRP-99", mode: "insensitive" } },
           { guestPhone: { contains: "GRP-99" } },
           { reservationCode: { contains: "GRP-99", mode: "insensitive" } },
+          { externalBookingCode: { contains: "GRP-99", mode: "insensitive" } },
           { groupCode: { contains: "GRP-99", mode: "insensitive" } },
           { room: { roomNumber: { contains: "GRP-99", mode: "insensitive" } } },
         ],
@@ -552,6 +555,53 @@ describe("ReservationsRepository transactional lifecycle", () => {
 
     expect(tx.room.updateMany).not.toHaveBeenCalled();
     expect(tx.guestStay.create).not.toHaveBeenCalled();
+  });
+
+  it("preserves the previous reservation when a guest tries to check in early on arrival day", async () => {
+    const now = new Date("2026-12-24T00:00:00Z");
+    const plannedCheckInAt = new Date("2026-12-24T07:00:00Z");
+    const tx = {
+      $queryRawUnsafe: jest.fn(),
+      reservation: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce({
+            id: "incoming",
+            roomId: "room-1",
+            status: ReservationStatus.ARRIVAL_READY,
+            plannedCheckInAt,
+            plannedCheckOutAt: new Date("2026-12-26T05:00:00Z"),
+          })
+          .mockResolvedValueOnce({ id: "earlier" }),
+      },
+      room: { findFirst: jest.fn().mockResolvedValue({ id: "room-1" }), updateMany: jest.fn() },
+    };
+    const { repository } = createRepository(tx);
+
+    await expect(
+      repository.checkInReservation({
+        hotelId: "hotel-1",
+        tenantId: "tenant-1",
+        reservationId: "incoming",
+        actorUserId: "actor-1",
+        accessCodeHash: "access-hash",
+        accessCodeExpiresAt: new Date("2026-12-26T05:00:00Z"),
+        generateFolioNumber: jest.fn(),
+        now,
+        timezone: "Asia/Ho_Chi_Minh",
+      }),
+    ).rejects.toThrow("Phòng còn lịch đặt trước");
+    expect(tx.reservation.findFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: { not: "incoming" },
+          roomId: "room-1",
+          plannedCheckInAt: { lt: plannedCheckInAt },
+          plannedCheckOutAt: { gt: now },
+        }),
+      }),
+    );
+    expect(tx.room.updateMany).not.toHaveBeenCalled();
   });
 
   it("rejects check-in when an active stay or blocking folio already owns the room", async () => {
@@ -994,7 +1044,7 @@ describe("ReservationsRepository transactional lifecycle", () => {
     const tx = {
       $queryRawUnsafe: jest.fn(),
       reservation: {
-        findFirst: jest.fn().mockResolvedValue(reservation),
+        findFirst: jest.fn().mockResolvedValueOnce(reservation).mockResolvedValueOnce(null),
         update: jest
           .fn()
           .mockResolvedValue({ ...reservation, status: ReservationStatus.CHECKED_IN }),
@@ -2658,6 +2708,97 @@ describe("ReservationsRepository transactional lifecycle", () => {
       expect(knownBlock).toBeDefined();
       expect(knownBlock?.guestCount).toBe(3);
       expect(knownBlock?.groupCode).toBe("OTA-Agoda");
+    });
+
+    it("emits unassigned reservations (roomId null) in unassignedBlocks separately from assigned blocks", async () => {
+      const rooms = [
+        {
+          id: "room-1",
+          roomNumber: "101",
+          floor: "1",
+          roomTypeId: "type-1",
+          roomType: { name: "Deluxe" },
+          status: RoomStatus.AVAILABLE,
+          price: new Prisma.Decimal(500000),
+        },
+      ];
+      const reservations = [
+        {
+          id: "res-assigned",
+          roomId: "room-1",
+          roomTypeId: "type-1",
+          reservationCode: "VSH-1001",
+          externalBookingCode: null,
+          groupCode: null,
+          status: ReservationStatus.CONFIRMED,
+          plannedCheckInAt: new Date("2026-10-21T07:00:00.000Z"),
+          plannedCheckOutAt: new Date("2026-10-23T05:00:00.000Z"),
+          guestDisplayName: "Assigned Guest",
+          guestPhone: "0900000001",
+          guestCount: 2,
+          nightlyRateSnapshot: new Prisma.Decimal(500000),
+          updatedAt: new Date("2026-10-21T00:00:00.000Z"),
+          room: {
+            roomNumber: "101",
+            roomTypeId: "type-1",
+            roomType: { name: "Deluxe" },
+          },
+          roomType: { name: "Deluxe" },
+        },
+        {
+          id: "res-unassigned",
+          roomId: null,
+          roomTypeId: "type-1",
+          roomTypeSnapshot: "Deluxe",
+          reservationCode: "VSH-1002",
+          externalBookingCode: "2079306282",
+          bookingChannel: "Agoda",
+          sourceCategory: "OTA",
+          groupCode: null,
+          status: ReservationStatus.CONFIRMED,
+          plannedCheckInAt: new Date("2026-10-22T07:00:00.000Z"),
+          plannedCheckOutAt: new Date("2026-10-25T05:00:00.000Z"),
+          guestDisplayName: "Mamdhooh Naseem",
+          guestPhone: "0900000002",
+          guestCount: 2,
+          nightlyRateSnapshot: new Prisma.Decimal(600000),
+          updatedAt: new Date("2026-10-21T01:00:00.000Z"),
+          room: null,
+          roomType: { name: "Deluxe" },
+        },
+      ];
+
+      const prisma = {
+        room: { findMany: jest.fn().mockResolvedValue(rooms) },
+        reservation: { findMany: jest.fn().mockResolvedValue(reservations) },
+        guestStay: { findMany: jest.fn().mockResolvedValue([]) },
+      };
+      const repository = new ReservationsRepository(prisma as never);
+
+      const result = await repository.getRoomPlan({
+        hotelId: "hotel-1",
+        from: new Date("2026-10-20T00:00:00.000Z"),
+        to: new Date("2026-10-30T00:00:00.000Z"),
+      });
+
+      expect(result.blocks).toHaveLength(1);
+      expect(result.blocks[0]?.reservationId).toBe("res-assigned");
+
+      expect(result.unassignedBlocks).toHaveLength(1);
+      expect(result.unassignedBlocks[0]).toMatchObject({
+        id: "res-res-unassigned",
+        kind: "RESERVATION",
+        reservationId: "res-unassigned",
+        roomId: "",
+        roomNumber: "",
+        roomTypeId: "type-1",
+        roomTypeName: "Deluxe",
+        reservationCode: "VSH-1002",
+        externalBookingCode: "2079306282",
+        guestName: "Mamdhooh Naseem",
+        channel: "Agoda",
+        movable: true,
+      });
     });
   });
 

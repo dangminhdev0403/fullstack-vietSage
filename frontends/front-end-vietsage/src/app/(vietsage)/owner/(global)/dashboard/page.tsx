@@ -399,7 +399,7 @@ export default async function OwnerDashboardPage({ searchParams }: PageProps) {
               </div>
             </div>
             <Link
-              href={`/owner/hotels/${hotel.id}/billing?tab=saas`}
+              href={`/owner/hotels/${hotel.id}/reports?tab=saas`}
               prefetch={true}
               className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-red-600 px-5 text-sm font-bold text-white shadow-sm transition-all hover:bg-red-700 whitespace-nowrap"
             >
@@ -436,7 +436,7 @@ export default async function OwnerDashboardPage({ searchParams }: PageProps) {
               </div>
             </div>
             <Link
-              href={`/owner/hotels/${hotel.id}/billing?tab=saas`}
+              href={`/owner/hotels/${hotel.id}/reports?tab=saas`}
               prefetch={true}
               className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-amber-600 px-5 text-sm font-bold text-white shadow-sm transition-all hover:bg-amber-700 whitespace-nowrap"
             >
@@ -472,13 +472,6 @@ export default async function OwnerDashboardPage({ searchParams }: PageProps) {
                   className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#dcd3c1] bg-[#fffdfa] px-5 text-sm font-bold text-[#215744] transition-all hover:bg-[#f4efe5] shadow-2xs"
                 >
                   Báo cáo Lãi/Lỗ (P&amp;L)
-                </Link>
-                <Link
-                  href={`/owner/hotels/${hotel.id}/billing?tab=expenses`}
-                  prefetch={true}
-                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#dcd3c1] bg-[#fffdfa] px-5 text-sm font-bold text-[#215744] transition-all hover:bg-[#f4efe5] shadow-2xs"
-                >
-                  Chi phí &amp; hóa đơn
                 </Link>
                 <Link
                   href={`/owner/hotels/${hotel.id}/partners`}
@@ -577,7 +570,7 @@ export default async function OwnerDashboardPage({ searchParams }: PageProps) {
                   </div>
                 </div>
                 <Link
-                  href={`/owner/hotels/${hotel.id}/billing?tab=saas`}
+                  href={`/owner/hotels/${hotel.id}/reports?tab=saas`}
                   prefetch={true}
                   className="inline-flex items-center gap-1.5 text-sm font-bold text-[#215744] hover:underline whitespace-nowrap"
                 >
@@ -707,7 +700,7 @@ export default async function OwnerDashboardPage({ searchParams }: PageProps) {
                     </div>
                   </div>
                   <Link
-                    href={`/owner/hotels/${hotel.id}/billing?tab=saas`}
+                    href={`/owner/hotels/${hotel.id}/reports?tab=saas`}
                     prefetch={true}
                     className="mt-3 inline-flex min-h-11 items-center justify-center rounded-xl bg-[#215744] px-3.5 py-1.5 text-sm font-bold text-white shadow-2xs transition-all hover:bg-[#184434]"
                   >

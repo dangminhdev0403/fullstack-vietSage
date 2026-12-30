@@ -54,13 +54,13 @@ export default async function AdminUsersPage({ searchParams }: Props) {
     <>
       <div className="mx-auto max-w-[1600px] space-y-8">
         <header>
-          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[var(--secondary)]">QUẢN TRỊ NỀN TẢNG</p>
-          <h1 className="mt-3 text-4xl font-semibold text-[var(--primary)]">Người dùng & Phạm vi truy cập</h1>
+          <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Quản trị nền tảng</p>
+          <h1 className="mt-1.5 text-balance text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Người dùng &amp; Phạm vi truy cập</h1>
         </header>
 
-        <nav className="inline-flex rounded-xl border border-[var(--outline-variant)] bg-white p-1 md:hidden">
-          <Link href="/admin/users?tab=owners" prefetch={true} className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab === "owners" ? "bg-[var(--primary)] text-white" : "text-[var(--primary)]"}`}>Chủ đơn vị</Link>
-          {canViewStaff ? <Link href="/admin/users?tab=staff" prefetch={true} className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab === "staff" ? "bg-[var(--primary)] text-white" : "text-[var(--primary)]"}`}>Nhân viên khách sạn</Link> : null}
+        <nav className="inline-flex rounded-xl border border-slate-200 bg-white p-1 md:hidden">
+          <Link href="/admin/users?tab=owners" prefetch={true} className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${tab === "owners" ? "bg-emerald-600 text-white" : "text-slate-700 hover:bg-slate-50"}`}>Chủ đơn vị</Link>
+          {canViewStaff ? <Link href="/admin/users?tab=staff" prefetch={true} className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${tab === "staff" ? "bg-emerald-600 text-white" : "text-slate-700 hover:bg-slate-50"}`}>Nhân viên khách sạn</Link> : null}
         </nav>
 
         {tab === "owners" ? (

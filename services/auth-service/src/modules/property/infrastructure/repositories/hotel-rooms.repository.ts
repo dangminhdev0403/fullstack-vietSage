@@ -524,6 +524,7 @@ export class HotelRoomsRepository {
     take: number,
     projectionOptions?: {
       businessDate?: string;
+      businessEndDate?: string;
       timezone?: string;
       filterStatus?: string;
       sortBy?: "roomNumber" | "type" | "price";
@@ -545,10 +546,19 @@ export class HotelRoomsRepository {
         timezone = hotel?.timezone ?? undefined;
       }
 
-      const { start: dateStart, end: dateEnd } = getBusinessDateRange(
+      const effectiveEndDate =
+        projectionOptions.businessEndDate &&
+        projectionOptions.businessEndDate > projectionOptions.businessDate
+          ? projectionOptions.businessEndDate
+          : projectionOptions.businessDate;
+      const { start: dateStart, end: startDayEnd } = getBusinessDateRange(
         projectionOptions.businessDate,
         timezone,
       );
+      const { end: dateEnd } =
+        effectiveEndDate !== projectionOptions.businessDate
+          ? getBusinessDateRange(effectiveEndDate, timezone)
+          : { end: startDayEnd };
       const dayCheckInBoundary = plainDateAtTime(
         projectionOptions.businessDate,
         "14:00:00",
@@ -568,7 +578,7 @@ export class HotelRoomsRepository {
         );
       };
       const now = new Date();
-      const isViewingToday = dateStart <= now && now < dateEnd;
+      const isViewingToday = dateStart <= now && now < startDayEnd;
       const isViewingTodayOrPast = dateStart <= now;
 
       const filterStatus = projectionOptions.filterStatus;
@@ -926,6 +936,7 @@ export class HotelRoomsRepository {
                   roomId: true,
                   roomTypeSnapshot: true,
                   reservationCode: true,
+                  externalBookingCode: true,
                   groupCode: true,
                   guestDisplayName: true,
                   guestPhone: true,
@@ -998,6 +1009,7 @@ export class HotelRoomsRepository {
                       roomId: true,
                       roomTypeSnapshot: true,
                       reservationCode: true,
+                      externalBookingCode: true,
                       groupCode: true,
                       guestDisplayName: true,
                       guestPhone: true,
@@ -1335,6 +1347,7 @@ export class HotelRoomsRepository {
                 roomId: true,
                 roomTypeSnapshot: true,
                 reservationCode: true,
+                externalBookingCode: true,
                 groupCode: true,
                 guestDisplayName: true,
                 guestPhone: true,
@@ -1402,6 +1415,7 @@ export class HotelRoomsRepository {
                 roomId: true,
                 roomTypeSnapshot: true,
                 reservationCode: true,
+                externalBookingCode: true,
                 groupCode: true,
                 guestDisplayName: true,
                 guestPhone: true,
@@ -1566,6 +1580,8 @@ export class HotelRoomsRepository {
           roomId: true,
           roomTypeSnapshot: true,
           reservationCode: true,
+          externalBookingCode: true,
+          bookingChannel: true,
           groupCode: true,
           guestDisplayName: true,
           guestPhone: true,
@@ -2976,7 +2992,9 @@ export class HotelRoomsRepository {
       guestPhone?: string;
       nightlyRateSnapshot?: number;
       roomId?: string;
-      previousRoomStatus?: "PROCESSING" | "AVAILABLE";
+      previousRoomStatus?: "PROCESSING" | "AVAILABLE" | "BLOCKED";
+      roomMovePricingMode?: "KEEP_CURRENT" | "APPLY_FROM_TODAY";
+      newNightlyRate?: number;
       expectedUpdatedAt?: Date;
     },
   ) {
@@ -3048,7 +3066,14 @@ export class HotelRoomsRepository {
 
         const targetRoom = await tx.room.findFirst({
           where: { id: input.roomId, hotelId },
-          select: { id: true, roomNumber: true, status: true, roomTypeId: true },
+          select: {
+            id: true,
+            roomNumber: true,
+            status: true,
+            roomTypeId: true,
+            price: true,
+            roomType: { select: { basePrice: true } },
+          },
         });
         if (!targetRoom) {
           throw new NotFoundException("Không tìm thấy phòng đích trong khách sạn");
@@ -3289,7 +3314,158 @@ export class HotelRoomsRepository {
         });
       }
 
+      let roomMoveAppliedNightlyRate: Prisma.Decimal | undefined;
       if (isRoomMove && input.roomId) {
+        if (
+          input.roomMovePricingMode === "APPLY_FROM_TODAY" &&
+          (existingStay as any).billingMode !== "HOURLY"
+        ) {
+          const targetRoomInfo = await tx.room.findFirst({
+            where: { id: input.roomId, hotelId },
+            select: {
+              id: true,
+              roomNumber: true,
+              price: true,
+              roomType: { select: { basePrice: true } },
+            },
+          });
+          const oldRoomInfo =
+            typeof tx.room?.findFirst === "function"
+              ? await tx.room.findFirst({
+                  where: { id: existingStay.roomId, hotelId },
+                  select: { roomNumber: true },
+                })
+              : null;
+          const fallbackCurrentRate = Number(
+            existingStay.nightlyRateSnapshot ?? existingStay.baseNightlyRateSnapshot ?? 0,
+          );
+          const resolvedNewRate =
+            input.newNightlyRate !== undefined
+              ? Number(input.newNightlyRate)
+              : Number(
+                  targetRoomInfo?.price ??
+                    targetRoomInfo?.roomType?.basePrice ??
+                    fallbackCurrentRate,
+                );
+          roomMoveAppliedNightlyRate = new Prisma.Decimal(resolvedNewRate);
+
+          const moveYmd = toYmd(new Date(), hotelTimezone);
+          const stayStartYmd = toYmd(
+            existingStay.checkedInAt ?? existingStay.plannedCheckInAt,
+            hotelTimezone,
+          );
+
+          if (
+            typeof (tx as any).folio?.findMany === "function" &&
+            typeof (tx as any).folio?.update === "function"
+          ) {
+            const moveFolios = await (tx as any).folio.findMany({
+              where: {
+                hotelId,
+                stayId,
+                status: { in: [FolioStatus.OPEN, FolioStatus.CHECKOUT_PENDING] },
+              },
+              select: { id: true, metadataJson: true },
+            });
+            for (const folio of moveFolios) {
+              const activeInvoice =
+                typeof (tx as any).invoice?.findFirst === "function"
+                  ? await (tx as any).invoice.findFirst({
+                      where: { hotelId, folioId: folio.id, voidedAt: null },
+                      orderBy: [{ issuedAt: "desc" }, { id: "desc" }],
+                    })
+                  : null;
+              if (
+                activeInvoice &&
+                (activeInvoice.status === InvoiceStatus.PAID ||
+                  new Prisma.Decimal(activeInvoice.paidAmount ?? 0).gt(0))
+              ) {
+                throw new ConflictException(
+                  "Không thể đổi đơn giá khi hóa đơn đã ghi nhận thanh toán. Vui lòng xử lý tại Thu ngân.",
+                );
+              }
+
+              const existingMeta =
+                folio.metadataJson &&
+                typeof folio.metadataJson === "object" &&
+                !Array.isArray(folio.metadataJson)
+                  ? { ...(folio.metadataJson as Record<string, unknown>) }
+                  : {};
+              const existingSegments = Array.isArray(existingMeta.roomRateSegments)
+                ? (existingMeta.roomRateSegments as Array<{
+                    effectiveFromYmd: string;
+                    nightlyRate: number;
+                    roomId?: string;
+                    roomNumber?: string | null;
+                  }>)
+                : [
+                    {
+                      effectiveFromYmd: stayStartYmd,
+                      nightlyRate: fallbackCurrentRate,
+                      roomId: existingStay.roomId,
+                      roomNumber: oldRoomInfo?.roomNumber ?? null,
+                    },
+                  ];
+              const nextSegments = existingSegments
+                .filter(
+                  (seg) =>
+                    seg &&
+                    typeof seg.effectiveFromYmd === "string" &&
+                    seg.effectiveFromYmd < moveYmd,
+                )
+                .concat({
+                  effectiveFromYmd: moveYmd,
+                  nightlyRate: resolvedNewRate,
+                  roomId: input.roomId,
+                  roomNumber: targetRoomInfo?.roomNumber ?? null,
+                });
+
+              await (tx as any).folio.update({
+                where: { id: folio.id },
+                data: {
+                  metadataJson: {
+                    ...existingMeta,
+                    roomRateSegments: nextSegments,
+                  } as Prisma.InputJsonValue,
+                },
+              });
+            }
+          }
+
+          if (
+            existingStay.reservationId &&
+            typeof (tx as any).reservationChargeLine?.findMany === "function" &&
+            typeof (tx as any).reservationChargeLine?.updateMany === "function"
+          ) {
+            const chargeLines = await (tx as any).reservationChargeLine.findMany({
+              where: {
+                hotelId,
+                reservationId: existingStay.reservationId,
+                lineType: "ROOM_NIGHT",
+              },
+              select: { id: true, serviceDate: true },
+            });
+            const futureLineIds = chargeLines
+              .filter((line: any) => {
+                if (!line.serviceDate) return false;
+                const lineDate =
+                  line.serviceDate instanceof Date ? line.serviceDate : new Date(line.serviceDate);
+                return toYmd(lineDate, hotelTimezone) >= moveYmd;
+              })
+              .map((line: any) => line.id);
+            if (futureLineIds.length > 0) {
+              const nextRateDecimal = new Prisma.Decimal(resolvedNewRate);
+              await (tx as any).reservationChargeLine.updateMany({
+                where: { id: { in: futureLineIds } },
+                data: {
+                  unitPriceSnapshot: nextRateDecimal,
+                  totalSnapshot: nextRateDecimal,
+                },
+              });
+            }
+          }
+        }
+
         if (existingStay.reservationId && typeof tx.reservation?.updateMany === "function") {
           await tx.reservation.updateMany({
             where: { id: existingStay.reservationId, hotelId },
@@ -3378,7 +3554,9 @@ export class HotelRoomsRepository {
               status:
                 input.previousRoomStatus === "AVAILABLE"
                   ? RoomStatus.AVAILABLE
-                  : RoomStatus.PROCESSING,
+                  : input.previousRoomStatus === "BLOCKED"
+                    ? RoomStatus.BLOCKED
+                    : RoomStatus.PROCESSING,
             },
           });
           await tx.room.update({
@@ -3397,7 +3575,9 @@ export class HotelRoomsRepository {
           ...(input.guestPhone !== undefined ? { guestPhone: input.guestPhone } : {}),
           ...(input.nightlyRateSnapshot !== undefined
             ? { nightlyRateSnapshot: new Prisma.Decimal(input.nightlyRateSnapshot) }
-            : {}),
+            : roomMoveAppliedNightlyRate !== undefined
+              ? { nightlyRateSnapshot: roomMoveAppliedNightlyRate }
+              : {}),
         },
         include: {
           occupants: {

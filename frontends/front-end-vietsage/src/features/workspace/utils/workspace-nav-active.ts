@@ -143,36 +143,14 @@ function getSubNavCandidatesForItem(
   const basePath = parseSidebarUrl(item.href).pathname;
 
   if (
-    item.key === "owner.hotel.billing" ||
-    /^\/owner\/hotels\/[^/]+\/billing$/.test(basePath)
-  ) {
-    return [
-      {
-        key: "vietsage",
-        label: "Đối soát VietSage",
-        tabValue: "deposits",
-        matchTabValues: ["deposits", "saas"],
-        icon: "account_balance",
-      },
-      {
-        key: "internal",
-        label: "Công nợ & Chi phí",
-        tabValue: "receivables",
-        matchTabValues: ["receivables", "folios", "expenses"],
-        icon: "account_balance_wallet",
-      },
-    ];
-  }
-
-  if (
     item.key === "owner.hotel.reports" ||
     item.key === "staff.reports" ||
     /^\/(?:owner\/)?hotels\/[^/]+\/reports$/.test(basePath)
   ) {
-    return [
+    const baseReportTabs: SubNavCandidate[] = [
       {
         key: "overview",
-        label: "Kết quả kinh doanh",
+        label: "Báo cáo lãi lỗ",
         tabValue: "overview",
         matchTabValues: ["overview", "pnl"],
         icon: "dashboard",
@@ -199,6 +177,29 @@ function getSubNavCandidatesForItem(
         icon: "hub",
       },
     ];
+    if (
+      item.key === "owner.hotel.reports" ||
+      basePath.startsWith("/owner/")
+    ) {
+      return [
+        ...baseReportTabs,
+        {
+          key: "vietsage",
+          label: "Đối soát VietSage",
+          tabValue: "deposits",
+          matchTabValues: ["deposits", "saas"],
+          icon: "account_balance",
+        },
+        {
+          key: "ota-receivables",
+          label: "Công nợ từ OTA",
+          tabValue: "ota-receivables",
+          matchTabValues: ["ota-receivables"],
+          icon: "receipt_long",
+        },
+      ];
+    }
+    return baseReportTabs;
   }
 
   if (
@@ -228,7 +229,7 @@ function getSubNavCandidatesForItem(
       settingsTabs[0],
       {
         key: "staff",
-        label: "Nhân viên & Phân công",
+        label: "Quản lý nhân sự",
         tabValue: "staff",
         icon: "badge",
         anyCapabilities: ["hotel.staff.view", "hotel.staff.manage"],
@@ -255,7 +256,7 @@ function getSubNavCandidatesForItem(
       },
       {
         key: "confirmation-template",
-        label: "Mẫu phiếu xác nhận",
+        label: "Mẫu xác nhận",
         tabValue: "confirmation-template",
         icon: "receipt_long",
         anyCapabilities: ["hotel.reservations.view", "hotel.reservations.manage"],
@@ -300,7 +301,7 @@ function getSubNavCandidatesForItem(
       },
       {
         key: "channels",
-        label: "Kênh bán & Ánh xạ OTA",
+        label: "Kênh bán & OTA",
         tabValue: "CHANNELS",
         icon: "hub",
         anyCapabilities: [
@@ -327,7 +328,7 @@ function getSubNavCandidatesForItem(
       },
       {
         key: "arrivals",
-        label: "Khách hàng đặt phòng",
+        label: "Khách đặt phòng",
         tabValue: "arrivals",
         icon: "calendar_today",
         anyCapabilities: ["hotel.reservations.view"],
@@ -353,7 +354,7 @@ function getSubNavCandidatesForItem(
       { key: "partners", label: "Mạng lưới đối tác", tabValue: "partners", icon: "handshake" },
       {
         key: "settlements",
-        label: "Quyết toán công nợ",
+        label: "Đối soát công nợ",
         tabValue: "settlements",
         icon: "account_balance_wallet",
         anyCapabilities: ["hotel.local-partners.manage"],
@@ -364,7 +365,7 @@ function getSubNavCandidatesForItem(
   if (item.key === "admin.access" || basePath === "/admin/permissions") {
     return [
       { key: "roles", label: "Phân quyền vai trò", tabValue: "roles", icon: "admin_panel_settings" },
-      { key: "catalog", label: "Danh mục quyền hệ thống", tabValue: "catalog", icon: "menu_book" },
+      { key: "catalog", label: "Danh mục quyền", tabValue: "catalog", icon: "menu_book" },
     ];
   }
 
@@ -399,7 +400,7 @@ function getSubNavCandidatesForItem(
       { key: "owners", label: "Chủ đơn vị", tabValue: "owners", icon: "group" },
       {
         key: "staff",
-        label: "Nhân viên khách sạn",
+        label: "Nhân sự khách sạn",
         tabValue: "staff",
         icon: "badge",
         anyCapabilities: ["hotel.staff.view", "hotel.staff.manage"],

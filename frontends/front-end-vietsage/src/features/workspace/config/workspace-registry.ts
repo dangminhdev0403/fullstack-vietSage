@@ -1,6 +1,6 @@
 import type { DashboardNavItem } from "../types/workspace-navigation";
 // @ts-expect-error Node's strip-types runner requires the explicit TypeScript extension.
-import { FRONTDESK_HN2N_CCCD_SCANNER, HOTEL_CHANNEL_MANAGER } from "../../hotel-features/hotel-features.ts";
+import { FRONTDESK_HN2N_CCCD_SCANNER, HOTEL_BREAKFAST_ORDERING, HOTEL_CHANNEL_MANAGER } from "../../hotel-features/hotel-features.ts";
 
 import type {
   WorkspaceDefinition,
@@ -160,27 +160,17 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
     icon: "hotel",
     order: 20,
     section: "OPERATIONS",
-    anyCapabilities: ["platform.hotels.view", "platform.hotels.manage"],
-  },
-  {
-    key: "admin.hotel-reports",
-    personas: ["platform_admin"],
-    href: "/admin/hotel-reports",
-    label: "Báo cáo khách sạn",
-    icon: "analytics",
-    order: 21,
-    section: "OPERATIONS",
     anyCapabilities: [
-      "platform.hotel-reports.view",
       "platform.hotels.view",
       "platform.hotels.manage",
+      "platform.hotel-reports.view",
     ],
   },
   {
     key: "admin.channel-manager",
     personas: ["platform_admin"],
     href: "/admin/channel-manager",
-    label: "Quản trị Kênh bán & OTA",
+    label: "Kênh bán & OTA",
     icon: "hub",
     order: 22,
     section: "OPERATIONS",
@@ -331,21 +321,6 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
   },
 
   {
-    key: "owner.hotel.billing",
-    personas: ["owner"],
-    href: "/owner/hotels/{hotelId}/billing",
-    label: "Tài chính & đối soát",
-    icon: "payments",
-    order: 15,
-    section: "OVERVIEW",
-    requiresHotel: true,
-    anyCapabilities: [
-      "hotel.billing.view",
-      "hotel.revenue-protection.view",
-      "hotel.marketplace.revenue.view",
-    ],
-  },
-  {
     key: "owner.hotel.reports",
     personas: ["owner"],
     href: "/owner/hotels/{hotelId}/reports",
@@ -357,13 +332,15 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
     anyCapabilities: [
       "hotel.dashboard.view",
       "hotel.billing.view",
+      "hotel.revenue-protection.view",
+      "hotel.marketplace.revenue.view",
     ],
   },
   {
     key: "owner.hotel.channel-manager",
     personas: ["owner"],
     href: "/owner/hotels/{hotelId}/channel-manager",
-    label: "Kho Phòng & Kênh Bán",
+    label: "Quỹ phòng & OTA",
     icon: "sync_alt",
     order: 26,
     section: "OPERATIONS",
@@ -443,9 +420,9 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
     hrefByPersona: {
       owner: "/owner/hotels/{hotelId}/rooms",
     },
-    label: "Sơ đồ phòng & Check In",
+    label: "Sơ đồ & Check-in",
     labelByPersona: {
-      housekeeping: "Sơ đồ phòng & Buồng phòng",
+      housekeeping: "Sơ đồ & Buồng phòng",
     },
     icon: "bed",
     order: 20,
@@ -463,13 +440,35 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
     ],
   },
   {
+    key: "staff.room-plan",
+    personas: ["owner", "manager", "front_desk"],
+    href: "/hotels/{hotelId}/room-plan",
+    hrefByPersona: {
+      owner: "/owner/hotels/{hotelId}/room-plan",
+    },
+    label: "Kế hoạch phòng",
+    icon: "calendar_view_week",
+    order: 21,
+    section: "OPERATIONS",
+    requiresHotel: true,
+    anyCapabilities: [
+      "hotel.rooms.view",
+      "hotel.rooms.manage",
+      "hotel.rooms.status.manage",
+      "hotel.stays.check-in",
+      "hotel.stays.manage",
+      "hotel.reservations.view",
+      "hotel.reservations.manage",
+    ],
+  },
+  {
     key: "staff.front-desk",
     personas: ["owner", "manager", "front_desk"],
     href: "/hotels/{hotelId}/front-desk",
     hrefByPersona: {
       owner: "/owner/hotels/{hotelId}/front-desk",
     },
-    label: "Quản lý khách lưu trú",
+    label: "Khách lưu trú",
     icon: "concierge",
     order: 22,
     section: "OPERATIONS",
@@ -490,10 +489,10 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
     key: "staff.channel-manager",
     personas: ["manager", "front_desk"],
     href: "/hotels/{hotelId}/channel-manager",
-    label: "Kho Phòng & Kênh Bán",
+    label: "Quỹ phòng & OTA",
     labelByPersona: {
       front_desk: "Đơn đặt phòng OTA",
-      manager: "Kho Phòng & Kênh Bán",
+      manager: "Quỹ phòng & OTA",
     },
     icon: "concierge",
     order: 25,
@@ -529,6 +528,29 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
     ],
   },
   {
+    key: "staff.breakfast",
+    personas: ["owner", "manager", "front_desk", "food_beverage"],
+    href: "/hotels/{hotelId}/breakfast",
+    hrefByPersona: {
+      owner: "/owner/hotels/{hotelId}/breakfast",
+    },
+    label: "Bữa sáng đặt trước",
+    icon: "restaurant",
+    order: 32,
+    section: "OPERATIONS",
+    requiresHotel: true,
+    requiresFeature: HOTEL_BREAKFAST_ORDERING,
+    anyCapabilities: [
+      "hotel.requests.view",
+      "hotel.requests.manage",
+      "hotel.requests.execute",
+      "hotel.services.view",
+      "hotel.services.manage",
+      "hotel.stays.view",
+      "hotel.stays.manage",
+    ],
+  },
+  {
     key: "staff.messages",
     personas: ["owner", ...STAFF_PERSONAS],
     href: "/hotels/{hotelId}/messages",
@@ -549,7 +571,7 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
     hrefByPersona: {
       owner: "/owner/hotels/{hotelId}/checkout",
     },
-    label: "Thanh toán & Doanh thu",
+    label: "Thu chi & Hóa đơn",
     icon: "payments",
     order: 50,
     section: "ADMINISTRATION",

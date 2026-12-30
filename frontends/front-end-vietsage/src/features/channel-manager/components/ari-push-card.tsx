@@ -267,51 +267,14 @@ export function AriPushCard({
     <section
       id="ari-push-section"
       data-ui="ari-push-card"
-      className="rounded-2xl border border-[#e5ddcd] bg-gradient-to-b from-[#fffdfa] to-[#faf6ed] p-5 shadow-[0_4px_20px_rgba(23,32,27,0.03)] sm:p-6"
+      className="rounded-2xl border border-[#e5ddcd] bg-[#fffdfa] px-4 py-3 shadow-2xs"
     >
-      {/* Top Header Row */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/80 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-emerald-800 shadow-2xs">
-              <VsIcon name="sync_alt" className="text-xs" />
-              Đồng bộ lên OTA
-            </span>
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5a6760]">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-              Channex Gateway Ready
-            </span>
-          </div>
-          <h2 className="mt-2 text-xl font-bold tracking-tight text-[#17201b] sm:text-2xl">
-            Gửi giá và quỹ phòng đã lưu sang Channex
-          </h2>
-          <p className="mt-1 text-sm text-[#5a6760]">
-            Phân phối tức thời dữ liệu phòng trống & biểu giá từ PMS tới các
-            kênh Booking.com, Agoda, Traveloka, Airbnb.
-          </p>
-        </div>
-      </div>
-
-      {/* Workflow Pre-condition Notice */}
-      <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-emerald-200/90 bg-emerald-50/80 p-3 text-xs leading-relaxed text-emerald-950 sm:text-sm">
-        <VsIcon
-          name="info"
-          className="mt-0.5 shrink-0 text-base text-emerald-700"
-        />
-        <p>
-          <strong>Lưu ý:</strong> Mọi thay đổi giá hoặc số lượng phòng trong bảng
-          lịch bên dưới đều được tự động lưu ngay vào PMS. Nhấn nút{" "}
-          <strong>Đồng bộ lên OTA</strong> bên dưới để phân phối dữ liệu mới nhất
-          sang Channex và các kênh bán phòng.
-        </p>
-      </div>
-
-      {/* Controls Container */}
-      <div className="mt-5 space-y-3 rounded-xl border border-[#ebdcc8]/80 bg-white/70 p-4 shadow-2xs backdrop-blur-xs">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {/* Quick Date Range Presets */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-[#5a6760]">
-            Khoảng ngày nhanh:
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3d4942]">
+            <VsIcon name="sync_alt" className="text-sm text-emerald-700" />
+            Đồng bộ OTA:
           </span>
           {PRESET_OPTIONS.map((preset) => {
             const isSelected = activePreset === preset.id;
@@ -320,9 +283,9 @@ export function AriPushCard({
                 key={preset.id}
                 type="button"
                 onClick={() => handleSelectPreset(preset.id, preset.days)}
-                className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold transition-all ${
+                className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
                   isSelected
-                    ? "bg-emerald-700 text-white shadow-xs"
+                    ? "bg-emerald-600 text-white shadow-xs"
                     : "border border-[#dcd3c1] bg-white text-[#3d4942] hover:border-emerald-600/40 hover:bg-[#f6f2e8]"
                 }`}
               >
@@ -332,94 +295,69 @@ export function AriPushCard({
           })}
         </div>
 
-        {/* Inputs & Action Button Row */}
-        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]">
-          {/* Start Date */}
-          <div>
+        {/* Compact Date Inputs & Action Button */}
+        <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+          <div className="flex items-center gap-1.5">
             <label
               htmlFor={startDateInputId}
-              className="block text-xs font-bold uppercase tracking-wider text-[#3d4942]"
+              className="text-xs font-semibold text-[#5a6760] whitespace-nowrap"
             >
-              Từ ngày
+              Từ
             </label>
-            <div className="mt-1.5">
-              <ViDateInput
-                id={startDateInputId}
-                ariaLabel="Từ ngày"
-                value={startDate}
-                min={today}
-                onChange={(nextDate) => {
-                  setStartDate(nextDate);
-                  setActivePreset(null);
-                }}
-                className="h-11 w-full rounded-xl border border-[#dcd3c1] bg-white px-3 text-sm font-semibold text-[#17201b] transition focus-within:border-emerald-600 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-600/20"
-              />
-            </div>
+            <ViDateInput
+              id={startDateInputId}
+              ariaLabel="Từ ngày"
+              value={startDate}
+              min={today}
+              onChange={(nextDate) => {
+                setStartDate(nextDate);
+                setActivePreset(null);
+              }}
+              className="h-9 w-36 rounded-xl border border-[#dcd3c1] bg-white px-2.5 text-xs font-semibold text-[#17201b] transition focus-within:border-emerald-600 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-600/20"
+            />
           </div>
 
-          {/* End Date */}
-          <div>
-            <div className="flex items-center justify-between">
-              <label
-                htmlFor={endDateInputId}
-                className="block text-xs font-bold uppercase tracking-wider text-[#3d4942]"
-              >
-                Đến ngày
-              </label>
-              {endDate && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEndDate("");
-                    setActivePreset("today");
-                  }}
-                  className="text-xs font-semibold text-emerald-800 hover:underline"
-                >
-                  Chỉ 1 ngày
-                </button>
-              )}
-            </div>
-            <div className="mt-1.5">
-              <ViDateInput
-                id={endDateInputId}
-                ariaLabel="Đến ngày"
-                value={endDate}
-                min={startDate || today}
-                onChange={(nextDate) => {
-                  setEndDate(nextDate);
-                  setActivePreset(null);
-                }}
-                className="h-11 w-full rounded-xl border border-[#dcd3c1] bg-white px-3 text-sm font-semibold text-[#17201b] transition focus-within:border-emerald-600 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-600/20"
-              />
-            </div>
-          </div>
-
-          {/* Submit Button */}
-          <div className="sm:col-span-2 lg:col-span-1">
-            <button
-              type="button"
-              onClick={handlePush}
-              disabled={pushAri.isPending}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-6 text-sm font-bold text-white shadow-sm transition-all hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+          <div className="flex items-center gap-1.5">
+            <label
+              htmlFor={endDateInputId}
+              className="text-xs font-semibold text-[#5a6760] whitespace-nowrap"
             >
-              <VsIcon
-                name={pushAri.isPending ? "refresh" : "sync_alt"}
-                className={`text-lg ${pushAri.isPending ? "animate-spin" : ""}`}
-              />
-              <span>
-                {pushAri.isPending
-                  ? "Đang gửi sang Channex..."
-                  : "Đồng bộ lên OTA"}
-              </span>
-            </button>
+              Đến
+            </label>
+            <ViDateInput
+              id={endDateInputId}
+              ariaLabel="Đến ngày"
+              value={endDate}
+              min={startDate || today}
+              onChange={(nextDate) => {
+                setEndDate(nextDate);
+                setActivePreset(null);
+              }}
+              className="h-9 w-36 rounded-xl border border-[#dcd3c1] bg-white px-2.5 text-xs font-semibold text-[#17201b] transition focus-within:border-emerald-600 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-600/20"
+            />
           </div>
+
+          <button
+            type="button"
+            onClick={handlePush}
+            disabled={pushAri.isPending}
+            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white shadow-xs shadow-emerald-600/20 transition-all hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap cursor-pointer"
+          >
+            <VsIcon
+              name={pushAri.isPending ? "refresh" : "sync_alt"}
+              className={`text-sm ${pushAri.isPending ? "animate-spin" : ""}`}
+            />
+            <span>
+              {pushAri.isPending ? "Đang gửi..." : "Đồng bộ lên OTA"}
+            </span>
+          </button>
         </div>
       </div>
 
       {/* Inline Last Sync Audit Banner */}
       {lastSync && (
         <div
-          className={`mt-4 flex flex-col gap-2 rounded-xl border p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:text-sm ${
+          className={`mt-2.5 flex flex-col gap-1.5 rounded-xl border px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between ${
             lastSync.matched
               ? "border-emerald-300 bg-emerald-50/90 text-emerald-950"
               : "border-amber-300 bg-amber-50/90 text-amber-950"
@@ -428,11 +366,11 @@ export function AriPushCard({
           <div className="flex items-center gap-2">
             <VsIcon
               name={lastSync.matched ? "check_circle" : "info"}
-              className={`text-lg shrink-0 ${
+              className={`text-base shrink-0 ${
                 lastSync.matched ? "text-emerald-700" : "text-amber-700"
               }`}
             />
-            <span>
+            <span className="text-pretty">
               <strong>
                 {lastSync.matched
                   ? "Đồng bộ thành công:"
@@ -441,7 +379,7 @@ export function AriPushCard({
               {lastSync.message}
             </span>
           </div>
-          <span className="shrink-0 font-medium text-[#5a6760]">
+          <span className="shrink-0 font-medium text-[#5a6760] whitespace-nowrap">
             Lúc {lastSync.timestamp}
           </span>
         </div>

@@ -11434,1051 +11434,6 @@
         ]
       }
     },
-    "/hotels/{hotelId}/expenses": {
-      "get": {
-        "operationId": "HotelExpenseController_listExpenses",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100
-            }
-          },
-          {
-            "name": "page",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
-          },
-          {
-            "name": "includeVoided",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "boolean",
-              "default": false
-            }
-          },
-          {
-            "name": "paymentStatus",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "enum": [
-                "PAID",
-                "PARTIAL",
-                "UNPAID"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "category",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "enum": [
-                "PAYROLL",
-                "UTILITIES",
-                "SUPPLIES",
-                "MAINTENANCE",
-                "MARKETING_OTA",
-                "RENT_FIXED",
-                "TAX_FEE",
-                "OTHER"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "to",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "from",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "number",
-                      "example": 200
-                    },
-                    "error": {
-                      "type": "object",
-                      "nullable": true,
-                      "additionalProperties": true,
-                      "example": null
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "Đã tải sổ chi phí vận hành"
-                    },
-                    "data": {
-                      "type": "object",
-                      "required": [
-                        "hotelId",
-                        "hotelName",
-                        "currency",
-                        "timeZone",
-                        "from",
-                        "to",
-                        "summary",
-                        "byCategory",
-                        "items",
-                        "rooms"
-                      ],
-                      "properties": {
-                        "hotelId": {
-                          "type": "string"
-                        },
-                        "hotelName": {
-                          "type": "string"
-                        },
-                        "currency": {
-                          "type": "string",
-                          "enum": [
-                            "VND"
-                          ]
-                        },
-                        "timeZone": {
-                          "type": "string"
-                        },
-                        "from": {
-                          "type": "string",
-                          "format": "date"
-                        },
-                        "to": {
-                          "type": "string",
-                          "format": "date"
-                        },
-                        "page": {
-                          "type": "integer",
-                          "minimum": 1
-                        },
-                        "limit": {
-                          "type": "integer",
-                          "minimum": 1
-                        },
-                        "total": {
-                          "type": "integer",
-                          "minimum": 0
-                        },
-                        "summary": {
-                          "type": "object",
-                          "required": [
-                            "totalExpense",
-                            "paidExpense",
-                            "unpaidExpense",
-                            "saasFeeInPeriod",
-                            "totalWithSaas",
-                            "entryCount",
-                            "unpaidCount"
-                          ],
-                          "properties": {
-                            "totalExpense": {
-                              "type": "number"
-                            },
-                            "paidExpense": {
-                              "type": "number"
-                            },
-                            "unpaidExpense": {
-                              "type": "number"
-                            },
-                            "saasFeeInPeriod": {
-                              "type": "number"
-                            },
-                            "totalWithSaas": {
-                              "type": "number"
-                            },
-                            "entryCount": {
-                              "type": "integer",
-                              "minimum": 0
-                            },
-                            "unpaidCount": {
-                              "type": "integer",
-                              "minimum": 0
-                            }
-                          }
-                        },
-                        "byCategory": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "required": [
-                              "category",
-                              "categoryLabel",
-                              "amount",
-                              "paidAmount",
-                              "unpaidAmount",
-                              "count",
-                              "sharePercent"
-                            ],
-                            "properties": {
-                              "category": {
-                                "type": "string",
-                                "enum": [
-                                  "PAYROLL",
-                                  "UTILITIES",
-                                  "SUPPLIES",
-                                  "MAINTENANCE",
-                                  "MARKETING_OTA",
-                                  "RENT_FIXED",
-                                  "TAX_FEE",
-                                  "OTHER"
-                                ]
-                              },
-                              "categoryLabel": {
-                                "type": "string"
-                              },
-                              "amount": {
-                                "type": "number"
-                              },
-                              "paidAmount": {
-                                "type": "number"
-                              },
-                              "unpaidAmount": {
-                                "type": "number"
-                              },
-                              "count": {
-                                "type": "integer",
-                                "minimum": 0
-                              },
-                              "sharePercent": {
-                                "type": "number",
-                                "minimum": 0,
-                                "maximum": 100
-                              }
-                            }
-                          }
-                        },
-                        "items": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "required": [
-                              "id",
-                              "expenseDate",
-                              "category",
-                              "title",
-                              "vendorName",
-                              "roomId",
-                              "amount",
-                              "paidAmount",
-                              "paymentStatus",
-                              "paymentMethod",
-                              "paymentAccount",
-                              "paidAt",
-                              "documentNumber",
-                              "notes",
-                              "categoryLabel",
-                              "roomNumber",
-                              "unpaidAmount",
-                              "version",
-                              "voidedAt",
-                              "voidReason",
-                              "createdAt"
-                            ],
-                            "properties": {
-                              "expenseDate": {
-                                "type": "string",
-                                "format": "date"
-                              },
-                              "category": {
-                                "type": "string",
-                                "enum": [
-                                  "PAYROLL",
-                                  "UTILITIES",
-                                  "SUPPLIES",
-                                  "MAINTENANCE",
-                                  "MARKETING_OTA",
-                                  "RENT_FIXED",
-                                  "TAX_FEE",
-                                  "OTHER"
-                                ]
-                              },
-                              "title": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 240
-                              },
-                              "vendorName": {
-                                "type": "string",
-                                "nullable": true,
-                                "maxLength": 160
-                              },
-                              "roomId": {
-                                "type": "string",
-                                "nullable": true,
-                                "maxLength": 80
-                              },
-                              "amount": {
-                                "type": "number"
-                              },
-                              "paidAmount": {
-                                "type": "number"
-                              },
-                              "paymentStatus": {
-                                "type": "string",
-                                "enum": [
-                                  "PAID",
-                                  "PARTIAL",
-                                  "UNPAID"
-                                ]
-                              },
-                              "paymentMethod": {
-                                "type": "string",
-                                "enum": [
-                                  "CASH",
-                                  "BANK_TRANSFER",
-                                  "OTHER"
-                                ],
-                                "nullable": true
-                              },
-                              "paymentAccount": {
-                                "type": "string",
-                                "nullable": true,
-                                "maxLength": 120
-                              },
-                              "paidAt": {
-                                "type": "string",
-                                "nullable": true,
-                                "description": "Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null."
-                              },
-                              "documentNumber": {
-                                "type": "string",
-                                "nullable": true,
-                                "maxLength": 80
-                              },
-                              "notes": {
-                                "type": "string",
-                                "nullable": true,
-                                "maxLength": 1000
-                              },
-                              "id": {
-                                "type": "string"
-                              },
-                              "categoryLabel": {
-                                "type": "string"
-                              },
-                              "roomNumber": {
-                                "type": "string",
-                                "nullable": true
-                              },
-                              "unpaidAmount": {
-                                "type": "number"
-                              },
-                              "version": {
-                                "type": "integer",
-                                "minimum": 0
-                              },
-                              "voidedAt": {
-                                "type": "string",
-                                "format": "date-time",
-                                "nullable": true
-                              },
-                              "voidReason": {
-                                "type": "string",
-                                "nullable": true
-                              },
-                              "createdAt": {
-                                "type": "string",
-                                "format": "date-time"
-                              }
-                            }
-                          }
-                        },
-                        "rooms": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "required": [
-                              "id",
-                              "roomNumber"
-                            ],
-                            "properties": {
-                              "id": {
-                                "type": "string"
-                              },
-                              "roomNumber": {
-                                "type": "string"
-                              }
-                            }
-                          }
-                        }
-                      }
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "error",
-                    "message",
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Sổ chi phí tạm thời không khả dụng"
-          }
-        },
-        "tags": [
-          "hotel-billing"
-        ]
-      },
-      "post": {
-        "operationId": "HotelExpenseController_createExpense",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "expenseDate",
-                  "category",
-                  "title",
-                  "amount",
-                  "idempotencyKey"
-                ],
-                "properties": {
-                  "expenseDate": {
-                    "type": "string",
-                    "format": "date"
-                  },
-                  "category": {
-                    "type": "string",
-                    "enum": [
-                      "PAYROLL",
-                      "UTILITIES",
-                      "SUPPLIES",
-                      "MAINTENANCE",
-                      "MARKETING_OTA",
-                      "RENT_FIXED",
-                      "TAX_FEE",
-                      "OTHER"
-                    ]
-                  },
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 240
-                  },
-                  "vendorName": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 160
-                  },
-                  "roomId": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 80
-                  },
-                  "amount": {
-                    "type": "number",
-                    "minimum": 0.01,
-                    "maximum": 9999999999.99,
-                    "multipleOf": 0.01,
-                    "description": "Số tiền VND; cũng chấp nhận chuỗi số và áp dụng cùng giới hạn."
-                  },
-                  "paidAmount": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 9999999999.99,
-                    "multipleOf": 0.01,
-                    "nullable": true,
-                    "description": "Bỏ trống hoặc null để không chỉ định. PARTIAL yêu cầu lớn hơn 0 và nhỏ hơn amount; các trạng thái khác không được vượt amount."
-                  },
-                  "paymentStatus": {
-                    "type": "string",
-                    "enum": [
-                      "PAID",
-                      "PARTIAL",
-                      "UNPAID"
-                    ],
-                    "default": "PAID"
-                  },
-                  "paymentMethod": {
-                    "type": "string",
-                    "enum": [
-                      "CASH",
-                      "BANK_TRANSFER",
-                      "OTHER"
-                    ],
-                    "nullable": true
-                  },
-                  "paymentAccount": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 120
-                  },
-                  "paidAt": {
-                    "type": "string",
-                    "nullable": true,
-                    "description": "Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null."
-                  },
-                  "documentNumber": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 80
-                  },
-                  "notes": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 1000
-                  },
-                  "idempotencyKey": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 120
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "number",
-                      "example": 200
-                    },
-                    "error": {
-                      "type": "object",
-                      "nullable": true,
-                      "additionalProperties": true,
-                      "example": null
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "Đã lưu khoản chi phí"
-                    },
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string"
-                        },
-                        "version": {
-                          "type": "integer",
-                          "minimum": 0
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "version"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "error",
-                    "message",
-                    "data"
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "hotel-billing"
-        ]
-      }
-    },
-    "/hotels/{hotelId}/expenses/{expenseId}": {
-      "patch": {
-        "operationId": "HotelExpenseController_updateExpense",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "expenseId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "expenseDate",
-                  "category",
-                  "title",
-                  "amount",
-                  "version"
-                ],
-                "properties": {
-                  "expenseDate": {
-                    "type": "string",
-                    "format": "date"
-                  },
-                  "category": {
-                    "type": "string",
-                    "enum": [
-                      "PAYROLL",
-                      "UTILITIES",
-                      "SUPPLIES",
-                      "MAINTENANCE",
-                      "MARKETING_OTA",
-                      "RENT_FIXED",
-                      "TAX_FEE",
-                      "OTHER"
-                    ]
-                  },
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 240
-                  },
-                  "vendorName": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 160
-                  },
-                  "roomId": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 80
-                  },
-                  "amount": {
-                    "type": "number",
-                    "minimum": 0.01,
-                    "maximum": 9999999999.99,
-                    "multipleOf": 0.01,
-                    "description": "Số tiền VND; cũng chấp nhận chuỗi số và áp dụng cùng giới hạn."
-                  },
-                  "paidAmount": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 9999999999.99,
-                    "multipleOf": 0.01,
-                    "nullable": true,
-                    "description": "Bỏ trống hoặc null để không chỉ định. PARTIAL yêu cầu lớn hơn 0 và nhỏ hơn amount; các trạng thái khác không được vượt amount."
-                  },
-                  "paymentStatus": {
-                    "type": "string",
-                    "enum": [
-                      "PAID",
-                      "PARTIAL",
-                      "UNPAID"
-                    ],
-                    "default": "PAID"
-                  },
-                  "paymentMethod": {
-                    "type": "string",
-                    "enum": [
-                      "CASH",
-                      "BANK_TRANSFER",
-                      "OTHER"
-                    ],
-                    "nullable": true
-                  },
-                  "paymentAccount": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 120
-                  },
-                  "paidAt": {
-                    "type": "string",
-                    "nullable": true,
-                    "description": "Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null."
-                  },
-                  "documentNumber": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 80
-                  },
-                  "notes": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 1000
-                  },
-                  "version": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "number",
-                      "example": 200
-                    },
-                    "error": {
-                      "type": "object",
-                      "nullable": true,
-                      "additionalProperties": true,
-                      "example": null
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "Đã lưu khoản chi phí"
-                    },
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string"
-                        },
-                        "version": {
-                          "type": "integer",
-                          "minimum": 0
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "version"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "error",
-                    "message",
-                    "data"
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "hotel-billing"
-        ]
-      }
-    },
-    "/hotels/{hotelId}/expenses/{expenseId}/pay": {
-      "post": {
-        "operationId": "HotelExpenseController_payExpense",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "expenseId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "version"
-                ],
-                "description": "Phải nhập payAmount hoặc chọn markFull=true để tất toán toàn bộ.",
-                "anyOf": [
-                  {
-                    "required": [
-                      "payAmount"
-                    ]
-                  },
-                  {
-                    "properties": {
-                      "markFull": {
-                        "enum": [
-                          true
-                        ]
-                      }
-                    },
-                    "required": [
-                      "markFull"
-                    ]
-                  }
-                ],
-                "properties": {
-                  "version": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "markFull": {
-                    "type": "boolean",
-                    "default": false
-                  },
-                  "payAmount": {
-                    "type": "number",
-                    "minimum": 0.01,
-                    "maximum": 9999999999.99,
-                    "multipleOf": 0.01,
-                    "description": "Số tiền VND; cũng chấp nhận chuỗi số và áp dụng cùng giới hạn."
-                  },
-                  "paymentMethod": {
-                    "type": "string",
-                    "enum": [
-                      "CASH",
-                      "BANK_TRANSFER",
-                      "OTHER"
-                    ],
-                    "default": "BANK_TRANSFER"
-                  },
-                  "paymentAccount": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 120
-                  },
-                  "paidAt": {
-                    "type": "string",
-                    "nullable": true,
-                    "description": "Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null."
-                  },
-                  "notes": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 1000
-                  },
-                  "idempotencyKey": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 120
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "number",
-                      "example": 200
-                    },
-                    "error": {
-                      "type": "object",
-                      "nullable": true,
-                      "additionalProperties": true,
-                      "example": null
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "Đã lưu khoản chi phí"
-                    },
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string"
-                        },
-                        "version": {
-                          "type": "integer",
-                          "minimum": 0
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "version"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "error",
-                    "message",
-                    "data"
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "hotel-billing"
-        ]
-      }
-    },
-    "/hotels/{hotelId}/expenses/{expenseId}/void": {
-      "post": {
-        "operationId": "HotelExpenseController_voidExpense",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "expenseId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "version",
-                  "reason"
-                ],
-                "properties": {
-                  "version": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "reason": {
-                    "type": "string",
-                    "minLength": 2,
-                    "maxLength": 500
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "number",
-                      "example": 200
-                    },
-                    "error": {
-                      "type": "object",
-                      "nullable": true,
-                      "additionalProperties": true,
-                      "example": null
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "Đã lưu khoản chi phí"
-                    },
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string"
-                        },
-                        "version": {
-                          "type": "integer",
-                          "minimum": 0
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "version"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "error",
-                    "message",
-                    "data"
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "hotel-billing"
-        ]
-      }
-    },
     "/hotels/{hotelId}/reservations": {
       "post": {
         "operationId": "ReservationsController_createReservation",
@@ -12656,6 +11611,15 @@
                     "type": "string",
                     "minLength": 1,
                     "nullable": true
+                  },
+                  "reservationCode": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "externalBookingCode": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "nullable": true
                   }
                 }
               }
@@ -12705,6 +11669,10 @@
                     },
                     "reservationCode": {
                       "type": "string"
+                    },
+                    "externalBookingCode": {
+                      "type": "string",
+                      "nullable": true
                     },
                     "groupCode": {
                       "type": "string",
@@ -13061,6 +12029,10 @@
                           "reservationCode": {
                             "type": "string"
                           },
+                          "externalBookingCode": {
+                            "type": "string",
+                            "nullable": true
+                          },
                           "groupCode": {
                             "type": "string",
                             "nullable": true
@@ -13220,6 +12192,10 @@
                     },
                     "reservationCode": {
                       "type": "string"
+                    },
+                    "externalBookingCode": {
+                      "type": "string",
+                      "nullable": true
                     },
                     "groupCode": {
                       "type": "string",
@@ -13551,6 +12527,10 @@
                     "reservationCode": {
                       "type": "string"
                     },
+                    "externalBookingCode": {
+                      "type": "string",
+                      "nullable": true
+                    },
                     "groupCode": {
                       "type": "string",
                       "nullable": true
@@ -13689,6 +12669,10 @@
                     },
                     "reservationCode": {
                       "type": "string"
+                    },
+                    "externalBookingCode": {
+                      "type": "string",
+                      "nullable": true
                     },
                     "groupCode": {
                       "type": "string",
@@ -14014,6 +12998,15 @@
                     "type": "string",
                     "minLength": 1,
                     "nullable": true
+                  },
+                  "reservationCode": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "externalBookingCode": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "nullable": true
                   }
                 },
                 "allOf": [
@@ -14237,6 +13230,10 @@
                           },
                           "reservationCode": {
                             "type": "string"
+                          },
+                          "externalBookingCode": {
+                            "type": "string",
+                            "nullable": true
                           },
                           "groupCode": {
                             "type": "string",
@@ -14788,6 +13785,15 @@
                     "type": "string",
                     "minLength": 1,
                     "nullable": true
+                  },
+                  "reservationCode": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "externalBookingCode": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "nullable": true
                   }
                 },
                 "allOf": [
@@ -15012,6 +14018,10 @@
                           "reservationCode": {
                             "type": "string"
                           },
+                          "externalBookingCode": {
+                            "type": "string",
+                            "nullable": true
+                          },
                           "groupCode": {
                             "type": "string",
                             "nullable": true
@@ -15202,6 +14212,10 @@
                           },
                           "reservationCode": {
                             "type": "string"
+                          },
+                          "externalBookingCode": {
+                            "type": "string",
+                            "nullable": true
                           },
                           "roomId": {
                             "type": "string",
@@ -15426,6 +14440,10 @@
                           },
                           "reservationCode": {
                             "type": "string"
+                          },
+                          "externalBookingCode": {
+                            "type": "string",
+                            "nullable": true
                           },
                           "roomId": {
                             "type": "string",
@@ -15704,6 +14722,423 @@
         },
         "tags": [
           "hotel-reservations"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reservations/excel/template": {
+      "get": {
+        "operationId": "ReservationExcelController_template",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Đã tạo file mẫu"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "fileName": {
+                          "type": "string"
+                        },
+                        "mimeType": {
+                          "type": "string"
+                        },
+                        "base64": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "fileName",
+                        "mimeType",
+                        "base64"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "hotels"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reservations/excel/preview": {
+      "post": {
+        "operationId": "ReservationExcelController_preview",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fileBase64": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1398104
+                  }
+                },
+                "required": [
+                  "fileBase64"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Đã kiểm tra file Excel"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "previewVersion": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "created": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "updated": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "alreadyImported": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "created": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "updated": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "rows": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "row": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "action": {
+                                    "type": "string",
+                                    "enum": [
+                                      "create",
+                                      "update"
+                                    ]
+                                  },
+                                  "reservationCode": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "row",
+                                  "action",
+                                  "reservationCode"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "created",
+                            "updated",
+                            "rows"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "row": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "action": {
+                                "type": "string",
+                                "enum": [
+                                  "create",
+                                  "update"
+                                ]
+                              },
+                              "reservationCode": {
+                                "type": "string"
+                              },
+                              "guestName": {
+                                "type": "string"
+                              },
+                              "roomNumber": {
+                                "type": "string"
+                              },
+                              "checkIn": {
+                                "type": "string"
+                              },
+                              "checkOut": {
+                                "type": "string"
+                              },
+                              "bookingSourceLabel": {
+                                "type": "string"
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "label",
+                                    "value"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "error": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "row",
+                              "action",
+                              "changes"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "previewVersion",
+                        "created",
+                        "updated",
+                        "alreadyImported",
+                        "rows"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "hotels"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reservations/excel/commit": {
+      "post": {
+        "operationId": "ReservationExcelController_commit",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fileBase64": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1398104
+                  },
+                  "previewVersion": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "fileBase64",
+                  "previewVersion"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Đã ghi đặt phòng"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "created": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "updated": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "row": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "action": {
+                                "type": "string",
+                                "enum": [
+                                  "create",
+                                  "update"
+                                ]
+                              },
+                              "reservationCode": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "row",
+                              "action",
+                              "reservationCode"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "created",
+                        "updated",
+                        "rows"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "hotels"
         ]
       }
     },
@@ -17448,6 +16883,2214 @@
         },
         "tags": [
           "billing-payments"
+        ]
+      }
+    },
+    "/webhooks/sepay": {
+      "post": {
+        "operationId": "SePayWebhookController_receive",
+        "parameters": [
+          {
+            "name": "X-SePay-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-SePay-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "sepay-webhooks"
+        ]
+      }
+    },
+    "/platform-billing/booking-deposits": {
+      "get": {
+        "operationId": "DirectBookingAdminController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "booking-deposits"
+        ]
+      }
+    },
+    "/platform-billing/booking-deposits/policy": {
+      "patch": {
+        "operationId": "DirectBookingAdminController_configure",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "booking-deposits"
+        ]
+      }
+    },
+    "/platform-billing/booking-deposits/settlements": {
+      "post": {
+        "operationId": "DirectBookingAdminController_settle",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "booking-deposits"
+        ]
+      }
+    },
+    "/platform-billing/booking-deposits/hotels/{hotelId}/payout-account": {
+      "put": {
+        "operationId": "DirectBookingAdminController_updateHotelPayoutAccount",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "booking-deposits"
+        ]
+      }
+    },
+    "/platform-billing/booking-deposits/payout-batches/{batchId}": {
+      "get": {
+        "operationId": "DirectBookingAdminController_getPayoutBatchDetail",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "booking-deposits"
+        ]
+      }
+    },
+    "/platform-billing/booking-deposits/payout-batches/direct-pay": {
+      "post": {
+        "operationId": "DirectBookingAdminController_directPayHotel",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "booking-deposits"
+        ]
+      }
+    },
+    "/platform-billing/booking-deposits/payout-batches/{batchId}/pay": {
+      "post": {
+        "operationId": "DirectBookingAdminController_payPayoutBatch",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "booking-deposits"
+        ]
+      }
+    },
+    "/platform-billing/booking-deposits/payout-batches/{batchId}/cancel": {
+      "post": {
+        "operationId": "DirectBookingAdminController_cancelPayoutBatch",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "booking-deposits"
+        ]
+      }
+    },
+    "/api/v1/public/booking/hotels": {
+      "get": {
+        "operationId": "PublicBookingController_listHotels",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/hotels/{slug}": {
+      "get": {
+        "operationId": "PublicBookingController_getHotelBySlug",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/media/hotels/{hotelId}/hero/{filename}": {
+      "get": {
+        "operationId": "PublicBookingController_getHeroMedia",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/media/hotels/{hotelId}/room-types/{roomTypeId}/{filename}": {
+      "get": {
+        "operationId": "PublicBookingController_getRoomTypeMedia",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/quote": {
+      "post": {
+        "operationId": "PublicBookingController_quote",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/reservations": {
+      "post": {
+        "operationId": "PublicBookingController_createReservation",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/lookup": {
+      "post": {
+        "operationId": "PublicBookingController_lookup",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/{code}/cancel": {
+      "post": {
+        "operationId": "PublicBookingController_cancelByCode",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/config": {
+      "get": {
+        "operationId": "DirectBookingManagementController_getHotelConfig",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      },
+      "put": {
+        "operationId": "DirectBookingManagementController_updateHotelConfig",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/room-types": {
+      "get": {
+        "operationId": "DirectBookingManagementController_listHotelRoomTypes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/room-types/{roomTypeId}": {
+      "patch": {
+        "operationId": "DirectBookingManagementController_updateHotelRoomType",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/media": {
+      "post": {
+        "operationId": "DirectBookingManagementController_uploadHotelMedia",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      },
+      "delete": {
+        "operationId": "DirectBookingManagementController_deleteHotelMedia",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/bookings": {
+      "get": {
+        "operationId": "DirectBookingManagementController_listHotelDirectBookings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/deposits": {
+      "get": {
+        "operationId": "DirectBookingManagementController_listHotelDirectBookingDeposits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/payout-account": {
+      "put": {
+        "operationId": "DirectBookingManagementController_updateHotelPayoutAccount",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/payout-batches": {
+      "get": {
+        "operationId": "DirectBookingManagementController_listHotelPayoutBatches",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      },
+      "post": {
+        "operationId": "DirectBookingManagementController_createHotelPayoutBatch",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/payout-batches/{batchId}": {
+      "get": {
+        "operationId": "DirectBookingManagementController_getHotelPayoutBatchDetail",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/payout-batches/{batchId}/cancel": {
+      "post": {
+        "operationId": "DirectBookingManagementController_cancelHotelPayoutBatch",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/admin/direct-booking/overview": {
+      "get": {
+        "operationId": "DirectBookingManagementController_getAdminOverview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/admin/direct-booking/hotels/{hotelId}/publish": {
+      "patch": {
+        "operationId": "DirectBookingManagementController_adminPublishHotel",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/admin/overview": {
+      "get": {
+        "operationId": "ChannelManagerController_getAdminOverview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/connections": {
+      "get": {
+        "operationId": "ChannelManagerController_getConnections",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      },
+      "post": {
+        "operationId": "ChannelManagerController_createConnection",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/connections/{id}": {
+      "delete": {
+        "operationId": "ChannelManagerController_deleteConnection",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/inventory": {
+      "get": {
+        "operationId": "ChannelManagerController_getInventory",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bảng ARI kèm nguồn readiness Channex duy nhất cho từng hạng phòng",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Lấy bảng tồn kho phòng thành công"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "hotelId": {
+                          "type": "string"
+                        },
+                        "startDate": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "endDate": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "roomTypes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "roomType": {
+                                "type": "string"
+                              },
+                              "totalInventoryRooms": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "channexMappingBlockers": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "PROPERTY_MAPPING_MISSING",
+                                    "ROOM_TYPE_MAPPING_MISSING",
+                                    "RATE_PLAN_MAPPING_MISSING",
+                                    "MAPPING_CONFLICT"
+                                  ]
+                                }
+                              },
+                              "days": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "date": {
+                                      "type": "string",
+                                      "format": "date"
+                                    },
+                                    "totalRooms": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "bookedRooms": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "blockedRooms": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "availableRooms": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "overrideAvailable": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "nullable": true
+                                    },
+                                    "rate": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "nullable": true
+                                    },
+                                    "ratePlanCode": {
+                                      "type": "string"
+                                    },
+                                    "minStayArrival": {
+                                      "type": "integer",
+                                      "minimum": 1
+                                    },
+                                    "minStayThrough": {
+                                      "type": "integer",
+                                      "minimum": 1
+                                    },
+                                    "maxStay": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "stopSell": {
+                                      "type": "boolean"
+                                    },
+                                    "closedToArrival": {
+                                      "type": "boolean"
+                                    },
+                                    "closedToDeparture": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "date",
+                                    "totalRooms",
+                                    "bookedRooms",
+                                    "blockedRooms",
+                                    "availableRooms",
+                                    "overrideAvailable",
+                                    "rate",
+                                    "ratePlanCode",
+                                    "minStayArrival",
+                                    "minStayThrough",
+                                    "maxStay",
+                                    "stopSell",
+                                    "closedToArrival",
+                                    "closedToDeparture"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "roomType",
+                              "totalInventoryRooms",
+                              "channexMappingBlockers",
+                              "days"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "hotelId",
+                        "startDate",
+                        "endDate",
+                        "roomTypes"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/inventory/restrictions": {
+      "post": {
+        "operationId": "ChannelManagerController_updateRestrictions",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "409": {
+            "description": "Ít nhất một hạng phòng chưa sẵn sàng cho Channex; không ghi dữ liệu",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "integer",
+                      "enum": [
+                        409
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "enum": [
+                        "CHANNEX_MAPPING_REQUIRED"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "CHANNEX_MAPPING_REQUIRED"
+                          ]
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "blockedRoomTypes": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "roomType": {
+                                "type": "string"
+                              },
+                              "blockers": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "PROPERTY_MAPPING_MISSING",
+                                    "ROOM_TYPE_MAPPING_MISSING",
+                                    "RATE_PLAN_MAPPING_MISSING",
+                                    "MAPPING_CONFLICT"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "roomType",
+                              "blockers"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "detail",
+                        "blockedRoomTypes"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/inventory/availability": {
+      "post": {
+        "operationId": "ChannelManagerController_updateAvailability",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "409": {
+            "description": "Ít nhất một hạng phòng chưa sẵn sàng cho Channex; không ghi dữ liệu",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "integer",
+                      "enum": [
+                        409
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "enum": [
+                        "CHANNEX_MAPPING_REQUIRED"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "CHANNEX_MAPPING_REQUIRED"
+                          ]
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "blockedRoomTypes": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "roomType": {
+                                "type": "string"
+                              },
+                              "blockers": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "PROPERTY_MAPPING_MISSING",
+                                    "ROOM_TYPE_MAPPING_MISSING",
+                                    "RATE_PLAN_MAPPING_MISSING",
+                                    "MAPPING_CONFLICT"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "roomType",
+                              "blockers"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "detail",
+                        "blockedRoomTypes"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/inventory/bulk-update": {
+      "post": {
+        "operationId": "ChannelManagerController_bulkUpdate",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "409": {
+            "description": "Một target bị chặn làm toàn bộ bulk request bị từ chối trước khi ghi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "integer",
+                      "enum": [
+                        409
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "enum": [
+                        "CHANNEX_MAPPING_REQUIRED"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "CHANNEX_MAPPING_REQUIRED"
+                          ]
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "blockedRoomTypes": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "roomType": {
+                                "type": "string"
+                              },
+                              "blockers": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "PROPERTY_MAPPING_MISSING",
+                                    "ROOM_TYPE_MAPPING_MISSING",
+                                    "RATE_PLAN_MAPPING_MISSING",
+                                    "MAPPING_CONFLICT"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "roomType",
+                              "blockers"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "detail",
+                        "blockedRoomTypes"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/ical/{token}.ics": {
+      "get": {
+        "operationId": "ChannelManagerController_getIcalFeed[0]",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/ical/{token}": {
+      "get": {
+        "operationId": "ChannelManagerController_getIcalFeed[1]",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/connections/{id}/sync-now": {
+      "post": {
+        "operationId": "ChannelManagerController_syncNow",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/sync-content": {
+      "post": {
+        "operationId": "ChannelManagerController_syncChannexContent",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/push-ari": {
+      "post": {
+        "operationId": "ChannelManagerController_pushChannexAri",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "409": {
+            "description": "Ít nhất một hạng phòng chưa sẵn sàng; không gửi dữ liệu sang Channex",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "integer",
+                      "enum": [
+                        409
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "enum": [
+                        "CHANNEX_MAPPING_REQUIRED"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "CHANNEX_MAPPING_REQUIRED"
+                          ]
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "blockedRoomTypes": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "roomType": {
+                                "type": "string"
+                              },
+                              "blockers": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "PROPERTY_MAPPING_MISSING",
+                                    "ROOM_TYPE_MAPPING_MISSING",
+                                    "RATE_PLAN_MAPPING_MISSING",
+                                    "MAPPING_CONFLICT"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "roomType",
+                              "blockers"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "detail",
+                        "blockedRoomTypes"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/poll-feed": {
+      "post": {
+        "operationId": "ChannelManagerController_pollChannexFeed",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/channex/webhook": {
+      "post": {
+        "operationId": "ChannelManagerController_channexWebhook",
+        "parameters": [
+          {
+            "name": "X-Channex-Webhook-Secret",
+            "in": "header",
+            "description": "Shared secret configured when registering the Channex webhook",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/recover": {
+      "post": {
+        "operationId": "ChannelManagerController_recoverChannexBookings",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/pending-modifications": {
+      "get": {
+        "operationId": "ChannelManagerController_getPendingChannexModifications",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/pending-modifications/{logId}/resolve": {
+      "post": {
+        "operationId": "ChannelManagerController_resolveChannexModification",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "logId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/doctor": {
+      "get": {
+        "operationId": "ChannelManagerController_runChannexDoctor",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/mappings": {
+      "get": {
+        "operationId": "ChannelManagerController_getChannexMappings",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels": {
+      "get": {
+        "operationId": "ChannelManagerController_getChannexChannels",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      },
+      "post": {
+        "operationId": "ChannelManagerController_createChannexChannel",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/prepare": {
+      "post": {
+        "operationId": "ChannelManagerController_prepareChannexChannel",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/activate": {
+      "post": {
+        "operationId": "ChannelManagerController_activateChannexChannel",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/deactivate": {
+      "post": {
+        "operationId": "ChannelManagerController_deactivateChannexChannel",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}": {
+      "get": {
+        "operationId": "ChannelManagerController_getChannexChannel",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      },
+      "put": {
+        "operationId": "ChannelManagerController_updateChannexChannel",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      },
+      "delete": {
+        "operationId": "ChannelManagerController_deleteChannexChannel",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/sync": {
+      "post": {
+        "operationId": "ChannelManagerController_syncChannexChannel",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channel-session": {
+      "post": {
+        "operationId": "ChannelManagerController_createChannexChannelSession",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/simulate-booking": {
+      "post": {
+        "operationId": "ChannelManagerController_simulateBooking",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/simulate-booking/cancel": {
+      "post": {
+        "operationId": "ChannelManagerController_cancelSimulatedBooking",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/simulated-bookings": {
+      "get": {
+        "operationId": "ChannelManagerController_getSimulatedBookings",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/ota-bookings": {
+      "get": {
+        "operationId": "ChannelManagerController_listOtaBookings",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "TODAY_ARRIVALS",
+                "TODAY_DEPARTURES",
+                "UNASSIGNED",
+                "CONFIRMED",
+                "CHECKED_IN",
+                "CANCELLED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "paymentCollect",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "OTA"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Thành công"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "page",
+                        "limit",
+                        "total",
+                        "items",
+                        "channels",
+                        "stats"
+                      ],
+                      "properties": {
+                        "page": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        },
+                        "channels": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "stats": {
+                          "type": "object",
+                          "required": [
+                            "total",
+                            "confirmed",
+                            "checkedIn",
+                            "cancelled",
+                            "arrivals",
+                            "departures",
+                            "unassigned",
+                            "revenue"
+                          ],
+                          "properties": {
+                            "total": {
+                              "type": "integer"
+                            },
+                            "confirmed": {
+                              "type": "integer"
+                            },
+                            "checkedIn": {
+                              "type": "integer"
+                            },
+                            "cancelled": {
+                              "type": "integer"
+                            },
+                            "arrivals": {
+                              "type": "integer"
+                            },
+                            "departures": {
+                              "type": "integer"
+                            },
+                            "unassigned": {
+                              "type": "integer"
+                            },
+                            "revenue": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/config": {
+      "get": {
+        "operationId": "ChannelManagerController_getChannexConfig",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      },
+      "post": {
+        "operationId": "ChannelManagerController_configureChannexProperty",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/channel-manager/direct-booking/holds": {
+      "post": {
+        "operationId": "DirectBookingController_createHold[0]",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/direct-booking/holds": {
+      "post": {
+        "operationId": "DirectBookingController_createHold[1]",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/channel-manager/direct-booking/holds/{id}/confirm": {
+      "post": {
+        "operationId": "DirectBookingController_confirmHold[0]",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/channel-manager/direct-booking/holds/confirm": {
+      "post": {
+        "operationId": "DirectBookingController_confirmHold[1]",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/direct-booking/holds/{id}/confirm": {
+      "post": {
+        "operationId": "DirectBookingController_confirmHold[2]",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/direct-booking/holds/confirm": {
+      "post": {
+        "operationId": "DirectBookingController_confirmHold[3]",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/channel-manager/direct-booking/holds/{id}/release": {
+      "post": {
+        "operationId": "DirectBookingController_releaseHold[0]",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/channel-manager/direct-booking/holds/release": {
+      "post": {
+        "operationId": "DirectBookingController_releaseHold[1]",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/direct-booking/holds/{id}/release": {
+      "post": {
+        "operationId": "DirectBookingController_releaseHold[2]",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/direct-booking/holds/release": {
+      "post": {
+        "operationId": "DirectBookingController_releaseHold[3]",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/channel-manager/direct-booking/status": {
+      "get": {
+        "operationId": "DirectBookingController_getStatus[0]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/direct-booking/status": {
+      "get": {
+        "operationId": "DirectBookingController_getStatus[1]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/channel-manager/direct-booking/catalog-export": {
+      "post": {
+        "operationId": "DirectBookingController_exportCatalog[0]",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/direct-booking/catalog-export": {
+      "post": {
+        "operationId": "DirectBookingController_exportCatalog[1]",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
         ]
       }
     },
@@ -27809,1926 +29452,6 @@
         "summary": "[DEV] Intervene in DB to update occupant document numbers / details and optionally reset to DRAFT",
         "tags": [
           "hotel-kbtt"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/admin/overview": {
-      "get": {
-        "operationId": "ChannelManagerController_getAdminOverview",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/connections": {
-      "get": {
-        "operationId": "ChannelManagerController_getConnections",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      },
-      "post": {
-        "operationId": "ChannelManagerController_createConnection",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/connections/{id}": {
-      "delete": {
-        "operationId": "ChannelManagerController_deleteConnection",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/inventory": {
-      "get": {
-        "operationId": "ChannelManagerController_getInventory",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Bảng ARI kèm nguồn readiness Channex duy nhất cho từng hạng phòng",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "number",
-                      "example": 200
-                    },
-                    "error": {
-                      "type": "object",
-                      "nullable": true,
-                      "additionalProperties": true,
-                      "example": null
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "Lấy bảng tồn kho phòng thành công"
-                    },
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "hotelId": {
-                          "type": "string"
-                        },
-                        "startDate": {
-                          "type": "string",
-                          "format": "date"
-                        },
-                        "endDate": {
-                          "type": "string",
-                          "format": "date"
-                        },
-                        "roomTypes": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "roomType": {
-                                "type": "string"
-                              },
-                              "totalInventoryRooms": {
-                                "type": "integer",
-                                "minimum": 0
-                              },
-                              "channexMappingBlockers": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "PROPERTY_MAPPING_MISSING",
-                                    "ROOM_TYPE_MAPPING_MISSING",
-                                    "RATE_PLAN_MAPPING_MISSING",
-                                    "MAPPING_CONFLICT"
-                                  ]
-                                }
-                              },
-                              "days": {
-                                "type": "array",
-                                "items": {
-                                  "type": "object",
-                                  "properties": {
-                                    "date": {
-                                      "type": "string",
-                                      "format": "date"
-                                    },
-                                    "totalRooms": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "bookedRooms": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "blockedRooms": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "availableRooms": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "overrideAvailable": {
-                                      "type": "integer",
-                                      "minimum": 0,
-                                      "nullable": true
-                                    },
-                                    "rate": {
-                                      "type": "number",
-                                      "minimum": 0,
-                                      "nullable": true
-                                    },
-                                    "ratePlanCode": {
-                                      "type": "string"
-                                    },
-                                    "minStayArrival": {
-                                      "type": "integer",
-                                      "minimum": 1
-                                    },
-                                    "minStayThrough": {
-                                      "type": "integer",
-                                      "minimum": 1
-                                    },
-                                    "maxStay": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "stopSell": {
-                                      "type": "boolean"
-                                    },
-                                    "closedToArrival": {
-                                      "type": "boolean"
-                                    },
-                                    "closedToDeparture": {
-                                      "type": "boolean"
-                                    }
-                                  },
-                                  "required": [
-                                    "date",
-                                    "totalRooms",
-                                    "bookedRooms",
-                                    "blockedRooms",
-                                    "availableRooms",
-                                    "overrideAvailable",
-                                    "rate",
-                                    "ratePlanCode",
-                                    "minStayArrival",
-                                    "minStayThrough",
-                                    "maxStay",
-                                    "stopSell",
-                                    "closedToArrival",
-                                    "closedToDeparture"
-                                  ]
-                                }
-                              }
-                            },
-                            "required": [
-                              "roomType",
-                              "totalInventoryRooms",
-                              "channexMappingBlockers",
-                              "days"
-                            ]
-                          }
-                        }
-                      },
-                      "required": [
-                        "hotelId",
-                        "startDate",
-                        "endDate",
-                        "roomTypes"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "error",
-                    "message",
-                    "data"
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/inventory/restrictions": {
-      "post": {
-        "operationId": "ChannelManagerController_updateRestrictions",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "409": {
-            "description": "Ít nhất một hạng phòng chưa sẵn sàng cho Channex; không ghi dữ liệu",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "integer",
-                      "enum": [
-                        409
-                      ]
-                    },
-                    "message": {
-                      "type": "string",
-                      "enum": [
-                        "CHANNEX_MAPPING_REQUIRED"
-                      ]
-                    },
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "CHANNEX_MAPPING_REQUIRED"
-                          ]
-                        },
-                        "detail": {
-                          "type": "string"
-                        },
-                        "blockedRoomTypes": {
-                          "type": "array",
-                          "maxItems": 50,
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "roomType": {
-                                "type": "string"
-                              },
-                              "blockers": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "PROPERTY_MAPPING_MISSING",
-                                    "ROOM_TYPE_MAPPING_MISSING",
-                                    "RATE_PLAN_MAPPING_MISSING",
-                                    "MAPPING_CONFLICT"
-                                  ]
-                                }
-                              }
-                            },
-                            "required": [
-                              "roomType",
-                              "blockers"
-                            ]
-                          }
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "detail",
-                        "blockedRoomTypes"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "message",
-                    "data"
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/inventory/availability": {
-      "post": {
-        "operationId": "ChannelManagerController_updateAvailability",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "409": {
-            "description": "Ít nhất một hạng phòng chưa sẵn sàng cho Channex; không ghi dữ liệu",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "integer",
-                      "enum": [
-                        409
-                      ]
-                    },
-                    "message": {
-                      "type": "string",
-                      "enum": [
-                        "CHANNEX_MAPPING_REQUIRED"
-                      ]
-                    },
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "CHANNEX_MAPPING_REQUIRED"
-                          ]
-                        },
-                        "detail": {
-                          "type": "string"
-                        },
-                        "blockedRoomTypes": {
-                          "type": "array",
-                          "maxItems": 50,
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "roomType": {
-                                "type": "string"
-                              },
-                              "blockers": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "PROPERTY_MAPPING_MISSING",
-                                    "ROOM_TYPE_MAPPING_MISSING",
-                                    "RATE_PLAN_MAPPING_MISSING",
-                                    "MAPPING_CONFLICT"
-                                  ]
-                                }
-                              }
-                            },
-                            "required": [
-                              "roomType",
-                              "blockers"
-                            ]
-                          }
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "detail",
-                        "blockedRoomTypes"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "message",
-                    "data"
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/inventory/bulk-update": {
-      "post": {
-        "operationId": "ChannelManagerController_bulkUpdate",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "409": {
-            "description": "Một target bị chặn làm toàn bộ bulk request bị từ chối trước khi ghi",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "integer",
-                      "enum": [
-                        409
-                      ]
-                    },
-                    "message": {
-                      "type": "string",
-                      "enum": [
-                        "CHANNEX_MAPPING_REQUIRED"
-                      ]
-                    },
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "CHANNEX_MAPPING_REQUIRED"
-                          ]
-                        },
-                        "detail": {
-                          "type": "string"
-                        },
-                        "blockedRoomTypes": {
-                          "type": "array",
-                          "maxItems": 50,
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "roomType": {
-                                "type": "string"
-                              },
-                              "blockers": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "PROPERTY_MAPPING_MISSING",
-                                    "ROOM_TYPE_MAPPING_MISSING",
-                                    "RATE_PLAN_MAPPING_MISSING",
-                                    "MAPPING_CONFLICT"
-                                  ]
-                                }
-                              }
-                            },
-                            "required": [
-                              "roomType",
-                              "blockers"
-                            ]
-                          }
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "detail",
-                        "blockedRoomTypes"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "message",
-                    "data"
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/ical/{token}.ics": {
-      "get": {
-        "operationId": "ChannelManagerController_getIcalFeed[0]",
-        "parameters": [
-          {
-            "name": "token",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/ical/{token}": {
-      "get": {
-        "operationId": "ChannelManagerController_getIcalFeed[1]",
-        "parameters": [
-          {
-            "name": "token",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/connections/{id}/sync-now": {
-      "post": {
-        "operationId": "ChannelManagerController_syncNow",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/sync-content": {
-      "post": {
-        "operationId": "ChannelManagerController_syncChannexContent",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/push-ari": {
-      "post": {
-        "operationId": "ChannelManagerController_pushChannexAri",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "409": {
-            "description": "Ít nhất một hạng phòng chưa sẵn sàng; không gửi dữ liệu sang Channex",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "integer",
-                      "enum": [
-                        409
-                      ]
-                    },
-                    "message": {
-                      "type": "string",
-                      "enum": [
-                        "CHANNEX_MAPPING_REQUIRED"
-                      ]
-                    },
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "CHANNEX_MAPPING_REQUIRED"
-                          ]
-                        },
-                        "detail": {
-                          "type": "string"
-                        },
-                        "blockedRoomTypes": {
-                          "type": "array",
-                          "maxItems": 50,
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "roomType": {
-                                "type": "string"
-                              },
-                              "blockers": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "PROPERTY_MAPPING_MISSING",
-                                    "ROOM_TYPE_MAPPING_MISSING",
-                                    "RATE_PLAN_MAPPING_MISSING",
-                                    "MAPPING_CONFLICT"
-                                  ]
-                                }
-                              }
-                            },
-                            "required": [
-                              "roomType",
-                              "blockers"
-                            ]
-                          }
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "detail",
-                        "blockedRoomTypes"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "message",
-                    "data"
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/poll-feed": {
-      "post": {
-        "operationId": "ChannelManagerController_pollChannexFeed",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/channex/webhook": {
-      "post": {
-        "operationId": "ChannelManagerController_channexWebhook",
-        "parameters": [
-          {
-            "name": "X-Channex-Webhook-Secret",
-            "in": "header",
-            "description": "Shared secret configured when registering the Channex webhook",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/recover": {
-      "post": {
-        "operationId": "ChannelManagerController_recoverChannexBookings",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/pending-modifications": {
-      "get": {
-        "operationId": "ChannelManagerController_getPendingChannexModifications",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/pending-modifications/{logId}/resolve": {
-      "post": {
-        "operationId": "ChannelManagerController_resolveChannexModification",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "logId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/doctor": {
-      "get": {
-        "operationId": "ChannelManagerController_runChannexDoctor",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/mappings": {
-      "get": {
-        "operationId": "ChannelManagerController_getChannexMappings",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels": {
-      "get": {
-        "operationId": "ChannelManagerController_getChannexChannels",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      },
-      "post": {
-        "operationId": "ChannelManagerController_createChannexChannel",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/prepare": {
-      "post": {
-        "operationId": "ChannelManagerController_prepareChannexChannel",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/activate": {
-      "post": {
-        "operationId": "ChannelManagerController_activateChannexChannel",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "channelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/deactivate": {
-      "post": {
-        "operationId": "ChannelManagerController_deactivateChannexChannel",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "channelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}": {
-      "get": {
-        "operationId": "ChannelManagerController_getChannexChannel",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "channelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      },
-      "put": {
-        "operationId": "ChannelManagerController_updateChannexChannel",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "channelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      },
-      "delete": {
-        "operationId": "ChannelManagerController_deleteChannexChannel",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "channelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/sync": {
-      "post": {
-        "operationId": "ChannelManagerController_syncChannexChannel",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "channelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channel-session": {
-      "post": {
-        "operationId": "ChannelManagerController_createChannexChannelSession",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/simulate-booking": {
-      "post": {
-        "operationId": "ChannelManagerController_simulateBooking",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/simulate-booking/cancel": {
-      "post": {
-        "operationId": "ChannelManagerController_cancelSimulatedBooking",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/simulated-bookings": {
-      "get": {
-        "operationId": "ChannelManagerController_getSimulatedBookings",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/ota-bookings": {
-      "get": {
-        "operationId": "ChannelManagerController_listOtaBookings",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "status",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "enum": [
-                "TODAY_ARRIVALS",
-                "TODAY_DEPARTURES",
-                "UNASSIGNED",
-                "CONFIRMED",
-                "CHECKED_IN",
-                "CANCELLED"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "q",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "channel",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "page",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "number",
-                      "example": 200
-                    },
-                    "error": {
-                      "type": "object",
-                      "nullable": true,
-                      "additionalProperties": true,
-                      "example": null
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "Thành công"
-                    },
-                    "data": {
-                      "type": "object",
-                      "required": [
-                        "page",
-                        "limit",
-                        "total",
-                        "items",
-                        "channels",
-                        "stats"
-                      ],
-                      "properties": {
-                        "page": {
-                          "type": "integer"
-                        },
-                        "limit": {
-                          "type": "integer"
-                        },
-                        "total": {
-                          "type": "integer"
-                        },
-                        "items": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "additionalProperties": true
-                          }
-                        },
-                        "channels": {
-                          "type": "array",
-                          "items": {
-                            "type": "string"
-                          }
-                        },
-                        "stats": {
-                          "type": "object",
-                          "required": [
-                            "total",
-                            "confirmed",
-                            "checkedIn",
-                            "cancelled",
-                            "arrivals",
-                            "departures",
-                            "unassigned",
-                            "revenue"
-                          ],
-                          "properties": {
-                            "total": {
-                              "type": "integer"
-                            },
-                            "confirmed": {
-                              "type": "integer"
-                            },
-                            "checkedIn": {
-                              "type": "integer"
-                            },
-                            "cancelled": {
-                              "type": "integer"
-                            },
-                            "arrivals": {
-                              "type": "integer"
-                            },
-                            "departures": {
-                              "type": "integer"
-                            },
-                            "unassigned": {
-                              "type": "integer"
-                            },
-                            "revenue": {
-                              "type": "object",
-                              "additionalProperties": {
-                                "type": "number"
-                              }
-                            }
-                          }
-                        }
-                      }
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "error",
-                    "message",
-                    "data"
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/config": {
-      "get": {
-        "operationId": "ChannelManagerController_getChannexConfig",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      },
-      "post": {
-        "operationId": "ChannelManagerController_configureChannexProperty",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager"
-        ]
-      }
-    },
-    "/channel-manager/direct-booking/holds": {
-      "post": {
-        "operationId": "DirectBookingController_createHold[0]",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/direct-booking/holds": {
-      "post": {
-        "operationId": "DirectBookingController_createHold[1]",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/channel-manager/direct-booking/holds/{id}/confirm": {
-      "post": {
-        "operationId": "DirectBookingController_confirmHold[0]",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/channel-manager/direct-booking/holds/confirm": {
-      "post": {
-        "operationId": "DirectBookingController_confirmHold[1]",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/direct-booking/holds/{id}/confirm": {
-      "post": {
-        "operationId": "DirectBookingController_confirmHold[2]",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/direct-booking/holds/confirm": {
-      "post": {
-        "operationId": "DirectBookingController_confirmHold[3]",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/channel-manager/direct-booking/holds/{id}/release": {
-      "post": {
-        "operationId": "DirectBookingController_releaseHold[0]",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/channel-manager/direct-booking/holds/release": {
-      "post": {
-        "operationId": "DirectBookingController_releaseHold[1]",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/direct-booking/holds/{id}/release": {
-      "post": {
-        "operationId": "DirectBookingController_releaseHold[2]",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/direct-booking/holds/release": {
-      "post": {
-        "operationId": "DirectBookingController_releaseHold[3]",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/channel-manager/direct-booking/status": {
-      "get": {
-        "operationId": "DirectBookingController_getStatus[0]",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/direct-booking/status": {
-      "get": {
-        "operationId": "DirectBookingController_getStatus[1]",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/channel-manager/direct-booking/catalog-export": {
-      "post": {
-        "operationId": "DirectBookingController_exportCatalog[0]",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/direct-booking/catalog-export": {
-      "post": {
-        "operationId": "DirectBookingController_exportCatalog[1]",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/public/booking/hotels": {
-      "get": {
-        "operationId": "PublicBookingController_listHotels",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "public-booking"
-        ]
-      }
-    },
-    "/api/v1/public/booking/hotels/{slug}": {
-      "get": {
-        "operationId": "PublicBookingController_getHotelBySlug",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "public-booking"
-        ]
-      }
-    },
-    "/api/v1/public/booking/media/hotels/{hotelId}/hero/{filename}": {
-      "get": {
-        "operationId": "PublicBookingController_getHeroMedia",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "public-booking"
-        ]
-      }
-    },
-    "/api/v1/public/booking/media/hotels/{hotelId}/room-types/{roomTypeId}/{filename}": {
-      "get": {
-        "operationId": "PublicBookingController_getRoomTypeMedia",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "public-booking"
-        ]
-      }
-    },
-    "/api/v1/public/booking/quote": {
-      "post": {
-        "operationId": "PublicBookingController_quote",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "public-booking"
-        ]
-      }
-    },
-    "/api/v1/public/booking/reservations": {
-      "post": {
-        "operationId": "PublicBookingController_createReservation",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "public-booking"
-        ]
-      }
-    },
-    "/api/v1/public/booking/lookup": {
-      "post": {
-        "operationId": "PublicBookingController_lookup",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "public-booking"
-        ]
-      }
-    },
-    "/api/v1/public/booking/{code}/cancel": {
-      "post": {
-        "operationId": "PublicBookingController_cancelByCode",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "public-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/config": {
-      "get": {
-        "operationId": "DirectBookingManagementController_getHotelConfig",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      },
-      "put": {
-        "operationId": "DirectBookingManagementController_updateHotelConfig",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/room-types": {
-      "get": {
-        "operationId": "DirectBookingManagementController_listHotelRoomTypes",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/room-types/{roomTypeId}": {
-      "patch": {
-        "operationId": "DirectBookingManagementController_updateHotelRoomType",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/media": {
-      "post": {
-        "operationId": "DirectBookingManagementController_uploadHotelMedia",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      },
-      "delete": {
-        "operationId": "DirectBookingManagementController_deleteHotelMedia",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/bookings": {
-      "get": {
-        "operationId": "DirectBookingManagementController_listHotelDirectBookings",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/admin/direct-booking/overview": {
-      "get": {
-        "operationId": "DirectBookingManagementController_getAdminOverview",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
-        ]
-      }
-    },
-    "/api/v1/channel-manager/admin/direct-booking/hotels/{hotelId}/publish": {
-      "patch": {
-        "operationId": "DirectBookingManagementController_adminPublishHotel",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "channel-manager-direct-booking"
         ]
       }
     },

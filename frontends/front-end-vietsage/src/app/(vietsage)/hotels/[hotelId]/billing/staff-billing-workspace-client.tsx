@@ -3639,10 +3639,9 @@ export function StaffBillingWorkspaceClient({
                             freshStatus === "PROCESSING"
                           }
                           onClick={() => void handleUpdateClosedRoomStatus("PROCESSING")}
-                          className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-amber-400/50 bg-amber-950/60 hover:bg-amber-900/80 px-2 py-1.5 text-xs font-bold text-amber-200 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                          className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-amber-400/50 bg-amber-950/60 hover:bg-amber-900/80 px-2 py-1.5 text-xs font-bold text-amber-200 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                         >
-                          <VsIcon name="cleaning_services" className="text-sm shrink-0" />
-                          <span>Đang dọn</span>
+                          Đang dọn
                         </button>
                         <button
                           type="button"
@@ -3652,10 +3651,9 @@ export function StaffBillingWorkspaceClient({
                             freshStatus === "AVAILABLE"
                           }
                           onClick={() => void handleUpdateClosedRoomStatus("AVAILABLE")}
-                          className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-950/60 hover:bg-emerald-900/80 px-2 py-1.5 text-xs font-bold text-emerald-200 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                          className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-emerald-400/50 bg-emerald-950/60 hover:bg-emerald-900/80 px-2 py-1.5 text-xs font-bold text-emerald-200 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                         >
-                          <VsIcon name="check_circle" className="text-sm shrink-0" />
-                          <span>Trống</span>
+                          Trống
                         </button>
                         <button
                           type="button"
@@ -3666,10 +3664,9 @@ export function StaffBillingWorkspaceClient({
                             freshStatus === "MAINTENANCE"
                           }
                           onClick={() => void handleUpdateClosedRoomStatus("BLOCKED")}
-                          className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-rose-400/50 bg-rose-950/60 hover:bg-rose-900/80 px-2 py-1.5 text-xs font-bold text-rose-200 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                          className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-rose-400/50 bg-rose-950/60 hover:bg-rose-900/80 px-2 py-1.5 text-xs font-bold text-rose-200 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                         >
-                          <VsIcon name="lock" className="text-sm shrink-0" />
-                          <span>Khóa phòng</span>
+                          Khóa phòng
                         </button>
                       </div>
                     </div>

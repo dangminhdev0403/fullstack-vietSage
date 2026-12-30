@@ -7,7 +7,7 @@ import { z } from "zod";
 import { MANAGE_HOTEL_FEATURES_PERMISSION, canManageHotelFeatures } from "../types/admin-contract.ts";
 // prettier-ignore
 // @ts-expect-error Node's strip-types runner requires the explicit TypeScript extension.
-import { CANONICAL_HOTEL_FEATURE_KEYS, FRONTDESK_CAMERA_INTEGRATION, FRONTDESK_HN2N_CCCD_SCANNER, GUEST_AI_FLOATING_CHAT, HOTEL_CHANNEL_MANAGER, isCanonicalHotelFeatureKey } from "../../hotel-features/hotel-features.ts";
+import { CANONICAL_HOTEL_FEATURE_KEYS, FRONTDESK_CAMERA_INTEGRATION, FRONTDESK_HN2N_CCCD_SCANNER, GUEST_AI_FLOATING_CHAT, HOTEL_BREAKFAST_ORDERING, HOTEL_CHANNEL_MANAGER, isCanonicalHotelFeatureKey } from "../../hotel-features/hotel-features.ts";
 
 test("hotel feature controls require the dedicated active-role capability", () => {
   assert.equal(
@@ -23,12 +23,13 @@ test("hotel feature controls require the dedicated active-role capability", () =
   assert.equal(canManageHotelFeatures(null), false);
 });
 
-test("canonical hotel feature keys include all 4 platform features including camera integration", () => {
+test("canonical hotel feature keys include all 5 platform features including breakfast ordering", () => {
   assert.deepEqual(CANONICAL_HOTEL_FEATURE_KEYS, [
     GUEST_AI_FLOATING_CHAT,
     FRONTDESK_HN2N_CCCD_SCANNER,
     FRONTDESK_CAMERA_INTEGRATION,
     HOTEL_CHANNEL_MANAGER,
+    HOTEL_BREAKFAST_ORDERING,
   ]);
 
   const featureKeySchema = z.enum(CANONICAL_HOTEL_FEATURE_KEYS);

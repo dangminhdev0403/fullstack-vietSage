@@ -182,6 +182,7 @@ export type HotelReservationSummary = {
   roomId?: string | null;
   roomTypeSnapshot?: string | null;
   reservationCode: string;
+  externalBookingCode?: string | null;
   guestDisplayName: string;
   guestPhone?: string | null;
   status: string;
@@ -202,6 +203,7 @@ export type HotelStaySummary = {
   reservationId?: string | null;
   groupCode?: string | null;
   reservationCode?: string | null;
+  externalBookingCode?: string | null;
   bookingChannel?: string | null;
   guestDisplayName?: string | null;
   guestPhone?: string | null;
@@ -323,6 +325,7 @@ export type HotelReservationInput = {
   sourcePartnerId?: string | null;
   bookingOwnerUserId?: string | null;
   reservationCode?: string;
+  externalBookingCode?: string | null;
   groupCode?: string;
 };
 
@@ -361,6 +364,7 @@ export type BulkReservationInput = {
   sourcePartnerId?: string | null;
   bookingOwnerUserId?: string | null;
   reservationCode?: string;
+  externalBookingCode?: string | null;
   groupCode?: string;
 };
 
@@ -475,6 +479,7 @@ export type HotelArrival = {
   roomTypeId?: string | null;
   room?: (Pick<HotelRoomSummary, "id" | "roomNumber" | "type" | "maxOccupancy" | "status" | "physicalStatus" | "qr" | "qrStatus"> & { price?: number | string | null; basePrice?: number | string | null }) | null;
   reservationCode: string;
+  externalBookingCode?: string | null;
   groupCode?: string | null;
   sourceCategory?: string | null;
   bookingChannel?: string | null;
@@ -508,6 +513,7 @@ export type HotelArrival = {
 export type UpdateReservationInput = {
   guestDisplayName?: string;
   guestPhone?: string | null;
+  externalBookingCode?: string | null;
   guestCount?: number | null;
   notes?: string | null;
   roomId?: string | null;
@@ -674,6 +680,7 @@ export type ListHotelRoomsQuery = {
   type?: string;
   vipOnly?: boolean;
   businessDate?: string;
+  businessEndDate?: string;
   page?: number;
   limit?: number;
 };
@@ -876,6 +883,7 @@ export type RoomPlanBlock = {
   reservationId: string | null;
   guestStayId: string | null;
   reservationCode: string | null;
+  externalBookingCode?: string | null;
   groupCode?: string | null;
   guestName: string;
   guestCount?: number | null;
@@ -921,6 +929,7 @@ export type RoomPlanResponse = {
   to: string;
   rooms: RoomPlanRoom[];
   blocks: RoomPlanBlock[];
+  unassignedBlocks?: RoomPlanBlock[];
 };
 
 export type UpdateReservationPlacementInput = {
@@ -1094,6 +1103,8 @@ export type HotelPriorityAlertItem = {
   reservationId: string | null;
   stayId: string | null;
   reservationCode: string | null;
+  externalBookingCode?: string | null;
+  bookingChannel?: string | null;
   groupCode: string | null;
   sourceType: "RESERVATION" | "STAY" | "ROOM";
   status: string;

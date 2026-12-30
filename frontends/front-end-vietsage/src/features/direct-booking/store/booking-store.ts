@@ -35,6 +35,28 @@ function getDefaultDates() {
 
 const defaults = getDefaultDates();
 
+function mergePersistedSearchDraft(persisted: unknown, current: SearchDraft): SearchDraft {
+  const draft = (persisted ?? {}) as Partial<SearchDraft>;
+  const checkInDate = draft.checkInDate ?? current.checkInDate;
+  const checkOutDate = draft.checkOutDate ?? current.checkOutDate;
+
+  // A persisted browser search must not silently turn into an invalid booking
+  // after the calendar rolls over. Keep the user's city/guest choices, but
+  // move stale or reversed dates back to the safe default window.
+  const datesAreStale = checkInDate < defaults.checkInDate || checkOutDate <= checkInDate;
+
+  return {
+    ...current,
+    ...draft,
+    ...(datesAreStale
+      ? {
+          checkInDate: defaults.checkInDate,
+          checkOutDate: defaults.checkOutDate,
+        }
+      : { checkInDate, checkOutDate }),
+  };
+}
+
 export const useBookingStore = create<BookingStoreState>()(
   persist(
     (set) => ({
@@ -78,6 +100,14 @@ export const useBookingStore = create<BookingStoreState>()(
         lastLookupPhone: state.lastLookupPhone,
         lastConfirmation: state.lastConfirmation,
       }),
+      merge: (persisted, current) => {
+        const state = persisted as Partial<BookingStoreState> | undefined;
+        return {
+          ...current,
+          ...state,
+          searchDraft: mergePersistedSearchDraft(state?.searchDraft, current.searchDraft),
+        };
+      },
     },
   ),
 );

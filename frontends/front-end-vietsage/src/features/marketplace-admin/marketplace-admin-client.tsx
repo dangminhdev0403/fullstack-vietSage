@@ -898,7 +898,7 @@ export function MarketplaceAdminClient() {
                 onClick={() => setActiveTab("partners")}
                 className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-extrabold transition-all ${
                   activeTab === "partners"
-                    ? "bg-[#24473d] text-[#fff8e8] shadow-xs"
+                    ? "bg-emerald-600 text-white shadow-xs"
                     : "text-[#69726b] hover:text-[#17201b]"
                 }`}
               >
@@ -910,7 +910,7 @@ export function MarketplaceAdminClient() {
                 onClick={() => setActiveTab("categories")}
                 className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-extrabold transition-all ${
                   activeTab === "categories"
-                    ? "bg-[#24473d] text-[#fff8e8] shadow-xs"
+                    ? "bg-emerald-600 text-white shadow-xs"
                     : "text-[#69726b] hover:text-[#17201b]"
                 }`}
               >
@@ -994,7 +994,7 @@ export function MarketplaceAdminClient() {
                 setFormValidationError(null);
                 setIsTenantModalOpen(true);
               }}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#24473d] px-6 py-3 text-sm font-bold text-[#fff8e8] shadow-md shadow-[#24473d]/20 transition-all hover:bg-[#1a352d] active:scale-98"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-emerald-600 px-6 py-3 text-sm font-bold text-white shadow-xs shadow-emerald-600/20 transition-all hover:bg-emerald-500 active:scale-98"
             >
               <VsIcon name="storefront" className="text-lg text-[#e8b363]" />
               Tạo đối tác dịch vụ
@@ -1091,7 +1091,7 @@ export function MarketplaceAdminClient() {
               <button
                 type="submit"
                 disabled={previewMutation.isPending || !spreadsheetUrl.trim()}
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-[#24473d] px-6 py-3 text-sm font-bold text-[#fff8e8] shadow-xs hover:bg-[#1a352d] disabled:opacity-50 transition-all shrink-0"
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-emerald-600 px-6 py-3 text-sm font-bold text-white shadow-xs shadow-emerald-600/20 hover:bg-emerald-500 disabled:opacity-50 transition-all shrink-0"
               >
                 <VsIcon
                   name={
@@ -1304,7 +1304,7 @@ export function MarketplaceAdminClient() {
                       commitMutation.isPending ||
                       sheetPreview.summary.errors > 0
                     }
-                    className="inline-flex items-center justify-center gap-2 rounded-full bg-[#24473d] px-7 py-3 text-sm font-bold text-[#fff8e8] shadow-md shadow-[#24473d]/20 hover:bg-[#1a352d] disabled:opacity-50 transition-all"
+                    className="inline-flex items-center justify-center gap-2 rounded-full bg-emerald-600 px-7 py-3 text-sm font-bold text-white shadow-xs shadow-emerald-600/20 hover:bg-emerald-500 disabled:opacity-50 transition-all"
                   >
                     <VsIcon
                       name={
@@ -1537,7 +1537,7 @@ export function MarketplaceAdminClient() {
                 <button
                   type="submit"
                   disabled={mutation.isPending}
-                  className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-[#24473d] px-7 text-sm font-bold text-[#fff8e8] hover:bg-[#1a352d] disabled:opacity-50 transition-colors shadow-md shadow-[#24473d]/20"
+                  className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-emerald-600 px-7 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors shadow-xs shadow-emerald-600/20"
                 >
                   {mutation.isPending ? "Đang xử lý..." : "Tạo đối tác"}
                 </button>
@@ -1758,7 +1758,7 @@ export function MarketplaceAdminClient() {
                 <button
                   type="submit"
                   disabled={mutation.isPending}
-                  className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-[#24473d] px-7 text-sm font-bold text-[#fff8e8] hover:bg-[#1a352d] disabled:opacity-50 transition-colors shadow-md shadow-[#24473d]/20"
+                  className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-emerald-600 px-7 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors shadow-xs shadow-emerald-600/20"
                 >
                   {mutation.isPending ? "Đang xử lý..." : "Lưu thay đổi"}
                 </button>
@@ -1905,7 +1905,7 @@ export function MarketplaceAdminClient() {
                 <button
                   type="submit"
                   disabled={mutation.isPending}
-                  className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-[#24473d] px-7 text-sm font-bold text-[#fff8e8] hover:bg-[#1a352d] disabled:opacity-50 transition-colors shadow-md shadow-[#24473d]/20"
+                  className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-emerald-600 px-7 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors shadow-xs shadow-emerald-600/20"
                 >
                   {mutation.isPending ? "Đang xử lý..." : "Tạo danh mục"}
                 </button>
@@ -2079,7 +2079,7 @@ export function MarketplaceAdminClient() {
                 <button
                   type="submit"
                   disabled={mutation.isPending}
-                  className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-[#24473d] px-7 text-sm font-bold text-[#fff8e8] hover:bg-[#1a352d] disabled:opacity-50 transition-colors shadow-md shadow-[#24473d]/20"
+                  className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-emerald-600 px-7 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors shadow-xs shadow-emerald-600/20"
                 >
                   {mutation.isPending ? "Đang xử lý..." : "Lưu thay đổi"}
                 </button>
@@ -2187,7 +2187,7 @@ export function MarketplaceAdminClient() {
                 <button
                   type="submit"
                   disabled={mutation.isPending}
-                  className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-[#24473d] px-7 text-sm font-bold text-[#fff8e8] hover:bg-[#1a352d] disabled:opacity-50 transition-colors shadow-md shadow-[#24473d]/20"
+                  className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-emerald-600 px-7 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors shadow-xs shadow-emerald-600/20"
                 >
                   {mutation.isPending ? "Đang lưu..." : "Lưu biểu phí"}
                 </button>

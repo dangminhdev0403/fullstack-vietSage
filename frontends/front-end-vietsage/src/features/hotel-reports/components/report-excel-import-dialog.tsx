@@ -2,7 +2,12 @@
 
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
-import { showErrorAlert, showSuccessAlert } from "@/libs/swal";
+import {
+  showConfirmDialog,
+  showErrorAlert,
+  showSuccessAlert,
+  showWarningAlert,
+} from "@/libs/swal";
 import type {
   ExcelImportFileInput,
   InventoryExcelCommitResponse,
@@ -131,6 +136,10 @@ export function ReportExcelImportDialog(props: ReportExcelImportDialogProps) {
           ? await props.onDownloadTemplate(props.periodMonth)
           : await props.onDownloadTemplate();
       triggerBase64Download(template);
+      await showSuccessAlert(
+        "Tải file mẫu thành công",
+        `Đã tải xuống file "${template.fileName}".`,
+      );
     } catch (err) {
       await showErrorAlert(
         "Không thể tải file mẫu",
@@ -174,10 +183,44 @@ export function ReportExcelImportDialog(props: ReportExcelImportDialogProps) {
         const result = await props.onPreview(payload);
         setInventoryPreview(result);
         setActiveView(result.summary.errors > 0 ? "issues" : "rows");
+        const invActionable = (result.summary.create ?? 0) + (result.summary.update ?? 0);
+        if (result.summary.errors > 0 || result.summary.warnings > 0) {
+          await showWarningAlert(
+            "Phát hiện lỗi / cảnh báo trong file",
+            `Có ${result.summary.errors} lỗi và ${result.summary.warnings} cảnh báo (${result.summary.create ?? 0} thêm mới, ${result.summary.update ?? 0} cập nhật, ${result.summary.skipped ?? 0} bỏ qua).`,
+          );
+        } else if (invActionable === 0) {
+          await showWarningAlert(
+            "Không có dữ liệu mới",
+            `Tất cả ${result.summary.skipped ?? 0} dòng trong file đã tồn tại hoặc bị bỏ qua.`,
+          );
+        } else {
+          await showSuccessAlert(
+            "Kiểm tra file Excel sổ kho hợp lệ",
+            `Sẵn sàng thêm mới ${result.summary.create ?? 0} mục, cập nhật ${result.summary.update ?? 0} mục (bỏ qua ${result.summary.skipped ?? 0} dòng trùng).`,
+          );
+        }
       } else {
         const result = await props.onPreview(payload);
         setRevenuePreview(result);
         setActiveView(result.summary.errors > 0 ? "issues" : "rows");
+        const revActionable = (result.summary.create ?? 0) + (result.summary.update ?? 0);
+        if (result.summary.errors > 0 || result.summary.warnings > 0) {
+          await showWarningAlert(
+            "Phát hiện lỗi / cảnh báo trong file",
+            `Có ${result.summary.errors} lỗi và ${result.summary.warnings} cảnh báo (${result.summary.create ?? 0} thêm mới, ${result.summary.skipped ?? 0} bỏ qua).`,
+          );
+        } else if (revActionable === 0) {
+          await showWarningAlert(
+            "Không có khoản phát sinh mới",
+            `Tất cả ${result.summary.skipped ?? 0} dòng trong file đã tồn tại hoặc bị bỏ qua.`,
+          );
+        } else {
+          await showSuccessAlert(
+            "Kiểm tra file Excel sổ doanh thu hợp lệ",
+            `Sẵn sàng ghi nhận ${result.summary.create ?? 0} khoản phát sinh (bỏ qua ${result.summary.skipped ?? 0} dòng trùng).`,
+          );
+        }
       }
     } catch (err) {
       setSelectedFile(null);
@@ -192,6 +235,22 @@ export function ReportExcelImportDialog(props: ReportExcelImportDialogProps) {
 
   async function handleCommit() {
     if (!selectedFile || isBusy || errorCount > 0 || actionableCount === 0) return;
+    const decision = await showConfirmDialog({
+      title: isInventory
+        ? "Xác nhận nhập Excel sổ kho"
+        : "Xác nhận nhập Excel sổ doanh thu",
+      details: [
+        { label: "File dữ liệu", value: selectedFile.fileName },
+        { label: "Thêm mới", value: createCount },
+        { label: "Cập nhật", value: updateCount },
+        { label: "Bỏ qua trùng", value: skippedCount },
+      ],
+      confirmText: "Xác nhận nhập",
+      cancelText: "Quay lại",
+      reverseButtons: false,
+    });
+    if (!decision.isConfirmed) return;
+
     setCommitting(true);
     try {
       if (props.mode === "inventory") {
@@ -662,7 +721,7 @@ export function ReportExcelImportDialog(props: ReportExcelImportDialogProps) {
               type="button"
               disabled={isBusy || !preview || errorCount > 0 || actionableCount === 0}
               onClick={() => void handleCommit()}
-              className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-800 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-xs shadow-emerald-600/20 transition-colors hover:bg-emerald-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <VsIcon name="check_circle" className="text-lg" />
               <span>{committing ? "Đang nhập dữ liệu..." : "Xác nhận nhập"}</span>

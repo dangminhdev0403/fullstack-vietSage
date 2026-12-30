@@ -9,6 +9,7 @@ import type { HotelArrival, HotelPriorityAlertsResponse } from "../types/hotel-o
 import type { mapBackendPriorityAlerts as MapBackendPriorityAlertsFn } from "./priority-room-alerts.ts";
 import type { buildPriorityRoomAlerts as BuildPriorityRoomAlertsFn } from "./priority-room-alerts.ts";
 import type { buildUpcomingReservationItems as BuildUpcomingReservationItemsFn } from "./priority-room-alerts.ts";
+import type { describeScheduleRange as DescribeScheduleRangeFn } from "./priority-room-alerts.ts";
 
 function loadTsModule<T>(relativePath: string, customRequire?: (id: string) => unknown): T {
   const source = readFileSync(new URL(relativePath, import.meta.url), "utf8");
@@ -31,10 +32,11 @@ const vietnamTemporalMod = loadTsModule<Record<string, unknown>>(
     throw new Error(`Unexpected temporal import: ${id}`);
   },
 );
-const { mapBackendPriorityAlerts, buildPriorityRoomAlerts, buildUpcomingReservationItems } = loadTsModule<{
+const { mapBackendPriorityAlerts, buildPriorityRoomAlerts, buildUpcomingReservationItems, describeScheduleRange } = loadTsModule<{
   mapBackendPriorityAlerts: typeof MapBackendPriorityAlertsFn;
   buildPriorityRoomAlerts: typeof BuildPriorityRoomAlertsFn;
   buildUpcomingReservationItems: typeof BuildUpcomingReservationItemsFn;
+  describeScheduleRange: typeof DescribeScheduleRangeFn;
 }>("./priority-room-alerts.ts", (id) => {
   if (id === "@/libs/vietnam-temporal") return vietnamTemporalMod;
   throw new Error(`Unexpected runtime import in priority-room-alerts test: ${id}`);
@@ -60,6 +62,14 @@ function makeResponse(
     items,
   };
 }
+
+test("stay ranges show Vietnam calendar dates without times or duplicate days", () => {
+  assert.equal(describeScheduleRange("2026-12-23T20:00:00Z", "2026-12-26T05:00:00Z"), "24/12 – 26/12");
+  assert.equal(describeScheduleRange("2026-12-31T16:00:00Z", "2026-12-31T17:00:00Z"), "31/12/2026 – 01/01/2027");
+  assert.equal(describeScheduleRange("2026-12-26T03:00:00Z", "2026-12-26T09:00:00Z"), "26/12");
+  assert.equal(describeScheduleRange(null, "2026-12-26"), "26/12");
+  assert.equal(describeScheduleRange(null, null), "");
+});
 
 test("mapBackendPriorityAlerts returns empty array when backend has no actionable items", () => {
   assert.deepEqual([...mapBackendPriorityAlerts({ response: makeResponse([]) })], []);

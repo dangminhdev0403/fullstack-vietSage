@@ -2209,6 +2209,54 @@ export interface paths {
         patch: operations["ReservationsController_updateBookingPartner"];
         trace?: never;
     };
+    "/hotels/{hotelId}/reservations/excel/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ReservationExcelController_template"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/reservations/excel/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ReservationExcelController_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/reservations/excel/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ReservationExcelController_commit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hotels/{hotelId}/staff-assignments/{userId}/housekeeping-scope": {
         parameters: {
             query?: never;
@@ -13413,6 +13461,155 @@ export interface operations {
             };
         };
     };
+    ReservationExcelController_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Đã tạo file mẫu */
+                        message: string;
+                        data: {
+                            fileName: string;
+                            mimeType: string;
+                            base64: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ReservationExcelController_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    fileBase64: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Đã kiểm tra file Excel */
+                        message: string;
+                        data: {
+                            previewVersion: string | null;
+                            created: number;
+                            updated: number;
+                            alreadyImported: {
+                                created: number;
+                                updated: number;
+                                rows: {
+                                    row: number;
+                                    /** @enum {string} */
+                                    action: "create" | "update";
+                                    reservationCode: string;
+                                }[];
+                            } | null;
+                            rows: {
+                                row: number;
+                                /** @enum {string} */
+                                action: "create" | "update";
+                                reservationCode?: string;
+                                guestName?: string;
+                                roomNumber?: string;
+                                checkIn?: string;
+                                checkOut?: string;
+                                bookingSourceLabel?: string;
+                                changes: {
+                                    label: string;
+                                    value: string;
+                                }[];
+                                error?: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ReservationExcelController_commit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    fileBase64: string;
+                    previewVersion: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Đã ghi đặt phòng */
+                        message: string;
+                        data: {
+                            created: number;
+                            updated: number;
+                            rows: {
+                                row: number;
+                                /** @enum {string} */
+                                action: "create" | "update";
+                                reservationCode: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
     HotelStaffAssignmentsController_updateHousekeepingScope: {
         parameters: {
             query?: never;
@@ -21658,6 +21855,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "TODAY_ARRIVALS" | "TODAY_DEPARTURES" | "UNASSIGNED" | "CONFIRMED" | "CHECKED_IN" | "CANCELLED";
+                paymentCollect?: "OTA";
                 q?: string;
                 channel?: string;
                 limit?: number;

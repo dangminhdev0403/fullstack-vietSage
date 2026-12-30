@@ -10,6 +10,7 @@ import {
   roomPlanRepository,
   type RoomPlanQueryInput,
 } from "@/features/hotel-ops/repositories/room-plan-repository";
+import { staffRoomsRepository } from "@/features/hotel-ops/repositories/staff-rooms-repository";
 import type {
   RoomPlanResponse,
   UpdateReservationPlacementInput,
@@ -34,6 +35,29 @@ export const roomPlanResource = createResource<{ hotelId: string }>()({
     }),
   },
   mutations: {
+    assignRoom: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<
+        { hotelId: string },
+        {
+          reservationId: string;
+          roomId: string;
+          expectedUpdatedAt?: string;
+          expectedRoomId?: string | null;
+        }
+      >): Promise<unknown> =>
+        staffRoomsRepository.assignReservationRoom(
+          scope.hotelId,
+          variables.reservationId,
+          {
+            roomId: variables.roomId,
+            expectedUpdatedAt: variables.expectedUpdatedAt,
+            expectedRoomId: variables.expectedRoomId,
+          },
+        ),
+    }),
     updatePlacement: defineMutation({
       mutationFn: ({
         scope,

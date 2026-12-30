@@ -65,10 +65,18 @@ export class ReservationsRepository {
     });
   }
 
+  async findRoomStatusesInHotel(hotelId: string, roomIds: string[]) {
+    return this.prisma.room.findMany({
+      where: { hotelId, id: { in: roomIds } },
+      select: { id: true, roomNumber: true, status: true, updatedAt: true },
+    });
+  }
+
   async createBulkReservations(input: {
     hotelId: string;
     groupCode: string;
     reservationCode?: string;
+    externalBookingCode?: string | null;
     leadGuestName: string;
     leadGuestPhone?: string;
     checkInDate: Date;
@@ -426,11 +434,24 @@ export class ReservationsRepository {
       let baseCodePrefix: string | null = null;
       let baseCodeStartSeq = 0;
       let baseCodePadLen = 0;
+      let baseCodeSuffix = "";
       const explicitReservationCode = input.reservationCode?.trim();
       if (!explicitReservationCode && uniqueRoomIds.length > 0) {
         const firstCode = await input.generateReservationCode(tx);
-        const match = /^(.*?)(\d+)$/.exec(firstCode);
-        if (match) {
+        const compactMatch = /^(\d+)V$/i.exec(firstCode);
+        const match = compactMatch ? null : /^(.*?)(\d+)$/.exec(firstCode);
+        if (compactMatch) {
+          baseCodePrefix = "";
+          baseCodeStartSeq = Number.parseInt(compactMatch[1], 10);
+          baseCodePadLen = compactMatch[1].length;
+          baseCodeSuffix = "V";
+          if (uniqueRoomIds.length > 1 && (tx as any).code?.updateMany) {
+            await (tx as any).code.updateMany({
+              where: { name: "RESERVATION", isActive: true },
+              data: { sequenceNext: { increment: uniqueRoomIds.length - 1 } },
+            });
+          }
+        } else if (match) {
           baseCodePrefix = match[1];
           baseCodeStartSeq = Number.parseInt(match[2], 10);
           baseCodePadLen = match[2].length;
@@ -449,7 +470,7 @@ export class ReservationsRepository {
         const reservationCode = explicitReservationCode
           ? explicitReservationCode
           : baseCodePrefix !== null && baseCodePadLen > 0
-            ? `${baseCodePrefix}${String(baseCodeStartSeq + roomIndex).padStart(baseCodePadLen, "0")}`
+            ? `${baseCodePrefix}${String(baseCodeStartSeq + roomIndex).padStart(baseCodePadLen, "0")}${baseCodeSuffix}`
             : baseCodePrefix !== null
               ? roomIndex === 0
                 ? baseCodePrefix
@@ -475,6 +496,7 @@ export class ReservationsRepository {
           roomTypeId: room.roomTypeId ?? null,
           roomTypeSnapshot: (room as any).roomType?.name ?? (room as any).type ?? null,
           reservationCode,
+          externalBookingCode: input.externalBookingCode ?? null,
           groupCode: input.groupCode,
           guestDisplayName: input.leadGuestName,
           guestPhone: input.leadGuestPhone,
@@ -596,31 +618,36 @@ export class ReservationsRepository {
     }, "RESERVATION_ROOM_ASSIGNMENT_CONCURRENCY_CONFLICT");
   }
 
-  async createReservation(input: {
-    hotelId: string;
-    reservationCode: string;
-    groupCode?: string | null;
-    guestDisplayName: string;
-    guestPhone?: string;
-    plannedCheckInAt: Date;
-    plannedCheckOutAt: Date;
-    createdByUserId: string;
-    roomId?: string | null;
-    roomTypeId?: string | null;
-    guestCount?: number | null;
-    notes?: string | null;
-    autoAssign?: boolean;
-    roomAllocationService?: any;
-    allowedRoomId?: string | null;
-    assertRoomAccess?: (roomId: string) => void | Promise<void>;
-    nightlyRateSnapshot?: Prisma.Decimal | number | string | null;
-    chargeLines?: any[];
-    sourceCategory?: any;
-    sourcePartnerId?: string | null;
-    bookingOwnerUserId?: string | null;
-  }) {
+  async createReservation(
+    input: {
+      hotelId: string;
+      reservationCode: string;
+      externalBookingCode?: string | null;
+      groupCode?: string | null;
+      guestDisplayName: string;
+      guestPhone?: string;
+      bookingChannel?: string | null;
+      plannedCheckInAt: Date;
+      plannedCheckOutAt: Date;
+      createdByUserId: string;
+      roomId?: string | null;
+      roomTypeId?: string | null;
+      guestCount?: number | null;
+      notes?: string | null;
+      autoAssign?: boolean;
+      roomAllocationService?: any;
+      allowedRoomId?: string | null;
+      assertRoomAccess?: (roomId: string) => void | Promise<void>;
+      nightlyRateSnapshot?: Prisma.Decimal | number | string | null;
+      chargeLines?: any[];
+      sourceCategory?: any;
+      sourcePartnerId?: string | null;
+      bookingOwnerUserId?: string | null;
+    },
+    transaction?: Prisma.TransactionClient,
+  ) {
     if (input.roomId || ((input.autoAssign || input.roomTypeId) && input.roomAllocationService)) {
-      return this.runSerializable(async (tx) => {
+      const createAssigned = async (tx: Prisma.TransactionClient) => {
         let roomId = input.roomId;
         if (!roomId && (input.autoAssign || input.roomTypeId) && input.roomAllocationService) {
           const allocationPayload: any = {
@@ -751,9 +778,11 @@ export class ReservationsRepository {
             guestCount: input.guestCount ?? null,
             notes: input.notes ?? null,
             reservationCode: input.reservationCode,
+            externalBookingCode: input.externalBookingCode ?? null,
             groupCode: input.groupCode ?? undefined,
             guestDisplayName: input.guestDisplayName,
             guestPhone: input.guestPhone,
+            bookingChannel: input.bookingChannel,
             plannedCheckInAt: input.plannedCheckInAt,
             plannedCheckOutAt: input.plannedCheckOutAt,
             createdByUserId: input.createdByUserId,
@@ -826,10 +855,13 @@ export class ReservationsRepository {
         }
 
         return reservation;
-      }, "RESERVATION_ROOM_ASSIGNMENT_CONCURRENCY_CONFLICT");
+      };
+      return transaction
+        ? createAssigned(transaction)
+        : this.runSerializable(createAssigned, "RESERVATION_ROOM_ASSIGNMENT_CONCURRENCY_CONFLICT");
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const createUnassigned = async (tx: Prisma.TransactionClient) => {
       let defaultBaseRate: Prisma.Decimal | null = null;
       if (input.roomTypeId && tx.roomType?.findFirst) {
         const rt = await tx.roomType.findFirst({
@@ -854,9 +886,11 @@ export class ReservationsRepository {
           guestCount: input.guestCount ?? null,
           notes: input.notes ?? null,
           reservationCode: input.reservationCode,
+          externalBookingCode: input.externalBookingCode ?? null,
           groupCode: input.groupCode ?? undefined,
           guestDisplayName: input.guestDisplayName,
           guestPhone: input.guestPhone,
+          bookingChannel: input.bookingChannel,
           plannedCheckInAt: input.plannedCheckInAt,
           plannedCheckOutAt: input.plannedCheckOutAt,
           createdByUserId: input.createdByUserId,
@@ -926,7 +960,8 @@ export class ReservationsRepository {
       }
 
       return reservation;
-    });
+    };
+    return transaction ? createUnassigned(transaction) : this.prisma.$transaction(createUnassigned);
   }
 
   async findReservationById(hotelId: string, reservationId: string) {
@@ -1149,6 +1184,7 @@ export class ReservationsRepository {
       strpos(lower(r."groupCode"), ${q}) > 0 OR
       strpos(lower(r."guestDisplayName"), ${q}) > 0 OR
       strpos(lower(r."reservationCode"), ${q}) > 0 OR
+      strpos(lower(coalesce(r."externalBookingCode", '')), ${q}) > 0 OR
       strpos(lower(coalesce(r."guestPhone", '')), ${q}) > 0 OR
       strpos(lower(coalesce(room."roomNumber", '')), ${q}) > 0 OR
       strpos(lower(coalesce(g."leadGuestName", '')), ${q}) > 0
@@ -1326,6 +1362,7 @@ export class ReservationsRepository {
               { guestDisplayName: { contains: q, mode: "insensitive" } },
               { guestPhone: { contains: q } },
               { reservationCode: { contains: q, mode: "insensitive" } },
+              { externalBookingCode: { contains: q, mode: "insensitive" } },
               { groupCode: { contains: q, mode: "insensitive" } },
               { room: { roomNumber: { contains: q, mode: "insensitive" } } },
             ],
@@ -1702,6 +1739,26 @@ export class ReservationsRepository {
       });
       if (!room) {
         throw new ConflictException("ROOM_NOT_READY_FOR_CHECK_IN");
+      }
+
+      if (reservation.plannedCheckInAt && now < reservation.plannedCheckInAt) {
+        const earlierReservation = await tx.reservation.findFirst({
+          where: {
+            hotelId: input.hotelId,
+            roomId: room.id,
+            id: { not: reservation.id },
+            status: { in: ACTIVE_RESERVATION_STATUSES },
+            NOT: { stay: { is: { checkedOutAt: { not: null } } } },
+            plannedCheckInAt: { lt: reservation.plannedCheckInAt },
+            plannedCheckOutAt: { gt: now },
+          },
+          select: { id: true },
+        });
+        if (earlierReservation) {
+          throw new ConflictException(
+            "Phòng còn lịch đặt trước. Vui lòng đổi phòng hoặc nhận phòng sau khi lịch trước kết thúc.",
+          );
+        }
       }
 
       const requestedCheckOutAt = input.dto?.plannedCheckOutAt
@@ -2446,16 +2503,20 @@ export class ReservationsRepository {
         to: toYmd(input.to, timeZone),
         rooms: [],
         blocks: [],
+        unassignedBlocks: [],
       };
     }
 
     const now = new Date();
+    const hasRoomScope = Boolean(input.roomScopeIds && input.roomScopeIds.length > 0);
 
     const [reservations, stays, currentActiveStays, roomBlocks] = await Promise.all([
       this.prisma.reservation.findMany({
         where: {
           hotelId: input.hotelId,
-          roomId: { in: roomIds },
+          ...(hasRoomScope
+            ? { roomId: { in: roomIds } }
+            : { OR: [{ roomId: { in: roomIds } }, { roomId: null }] }),
           status: { in: ACTIVE_RESERVATION_STATUSES },
           plannedCheckInAt: { lte: input.to },
           plannedCheckOutAt: { gte: input.from },
@@ -2466,6 +2527,7 @@ export class ReservationsRepository {
               roomType: true,
             },
           },
+          roomType: true,
           stay: {
             select: {
               id: true,
@@ -2637,6 +2699,7 @@ export class ReservationsRepository {
       roomTypeId: string | null;
       roomTypeName: string | null;
       reservationCode: string | null;
+      externalBookingCode?: string | null;
       groupCode: string | null;
       guestName: string;
       guestDisplayName: string;
@@ -2674,9 +2737,10 @@ export class ReservationsRepository {
       expectedUpdatedAt: string;
       movable: boolean;
     }> = [];
+    const unassignedBlocks: typeof blocks = [];
 
     for (const r of reservations) {
-      if (r.roomId && !staysByResId.has(r.id)) {
+      if (!staysByResId.has(r.id)) {
         const checkIn = r.plannedCheckInAt;
         const checkOut = r.plannedCheckOutAt;
         const nights = Math.max(1, diffCalendarDays(checkIn, checkOut, timeZone));
@@ -2716,6 +2780,9 @@ export class ReservationsRepository {
               : channelCategory === "TRAVEL_AGENCY"
                 ? "TA"
                 : channelCategory;
+        } else if (r.bookingChannel) {
+          channelName = r.bookingChannel;
+          channelCode = channelCategory;
         } else if (channelCategory === "CORPORATE") {
           channelName = "Doanh nghiệp (CO)";
           channelCode = "CO";
@@ -2732,17 +2799,23 @@ export class ReservationsRepository {
           (r.createdByUserId ? userMap.get(r.createdByUserId) : null) ||
           null;
 
-        blocks.push({
+        const blockItem = {
           id: `res-${r.id}`,
-          kind: "RESERVATION",
+          kind: "RESERVATION" as const,
           reservationId: r.id,
           stayId: null,
           guestStayId: null,
-          roomId: r.roomId,
+          roomId: r.roomId ?? "",
           roomNumber: r.room?.roomNumber ?? "",
-          roomTypeId: r.room?.roomTypeId ?? null,
-          roomTypeName: r.room?.roomType?.name ?? r.room?.type ?? null,
+          roomTypeId: r.room?.roomTypeId ?? r.roomTypeId ?? null,
+          roomTypeName:
+            r.room?.roomType?.name ??
+            r.room?.type ??
+            r.roomType?.name ??
+            r.roomTypeSnapshot ??
+            null,
           reservationCode: r.reservationCode,
+          externalBookingCode: r.externalBookingCode ?? null,
           groupCode: r.groupCode || null,
           guestName: r.guestDisplayName,
           guestDisplayName: r.guestDisplayName,
@@ -2774,7 +2847,13 @@ export class ReservationsRepository {
           updatedAt: r.updatedAt.toISOString(),
           expectedUpdatedAt: r.updatedAt.toISOString(),
           movable: ACTIVE_RESERVATION_STATUSES.includes(r.status),
-        });
+        };
+
+        if (r.roomId) {
+          blocks.push(blockItem);
+        } else {
+          unassignedBlocks.push(blockItem);
+        }
       }
     }
 
@@ -2994,6 +3073,7 @@ export class ReservationsRepository {
         };
       }),
       blocks,
+      unassignedBlocks,
     };
   }
 
@@ -3590,30 +3670,35 @@ export class ReservationsRepository {
     }, "RESERVATION_DATES_CONCURRENCY_CONFLICT");
   }
 
-  async updateReservation(input: {
-    hotelId: string;
-    tenantId: string;
-    reservationId: string;
-    guestDisplayName?: string;
-    guestPhone?: string | null;
-    guestCount?: number | null;
-    notes?: string | null;
-    roomId?: string | null;
-    roomTypeId?: string | null;
-    startDate?: string;
-    endDate?: string;
-    plannedCheckInAt?: Date;
-    plannedCheckOutAt?: Date;
-    nightlyRateSnapshot?: number | string | Prisma.Decimal | null;
-    chargeLines?: UpdateReservationBodyInput["chargeLines"];
-    sourceCategory?: any;
-    sourcePartnerId?: string | null;
-    bookingOwnerUserId?: string | null;
-    expectedUpdatedAt?: string;
-    actorUserId: string;
-    assertRoomAccess?: (roomId: string) => unknown;
-  }) {
-    return this.runSerializable(async (tx) => {
+  async updateReservation(
+    input: {
+      hotelId: string;
+      tenantId: string;
+      reservationId: string;
+      guestDisplayName?: string;
+      guestPhone?: string | null;
+      bookingChannel?: string | null;
+      externalBookingCode?: string | null;
+      guestCount?: number | null;
+      notes?: string | null;
+      roomId?: string | null;
+      roomTypeId?: string | null;
+      startDate?: string;
+      endDate?: string;
+      plannedCheckInAt?: Date;
+      plannedCheckOutAt?: Date;
+      nightlyRateSnapshot?: number | string | Prisma.Decimal | null;
+      chargeLines?: UpdateReservationBodyInput["chargeLines"];
+      sourceCategory?: any;
+      sourcePartnerId?: string | null;
+      bookingOwnerUserId?: string | null;
+      expectedUpdatedAt?: string;
+      actorUserId: string;
+      assertRoomAccess?: (roomId: string) => unknown;
+    },
+    transaction?: Prisma.TransactionClient,
+  ) {
+    const update = async (tx: Prisma.TransactionClient) => {
       await lockReservationForUpdate(tx, input.hotelId, input.reservationId);
       const res = await tx.reservation.findFirst({
         where: { id: input.reservationId, hotelId: input.hotelId },
@@ -3814,6 +3899,10 @@ export class ReservationsRepository {
           guestDisplayName: input.guestDisplayName?.trim() || res.guestDisplayName,
           guestPhone:
             input.guestPhone !== undefined ? input.guestPhone?.trim() || null : res.guestPhone,
+          ...(input.bookingChannel === undefined ? {} : { bookingChannel: input.bookingChannel }),
+          ...(input.externalBookingCode === undefined
+            ? {}
+            : { externalBookingCode: input.externalBookingCode?.trim() || null }),
           guestCount: input.guestCount !== undefined ? input.guestCount : res.guestCount,
           notes: input.notes !== undefined ? input.notes?.trim() || null : res.notes,
           roomId: newRoomId,
@@ -3874,7 +3963,10 @@ export class ReservationsRepository {
         where: { id: res.id, hotelId: input.hotelId },
         include: { room: { include: { roomType: true } }, roomType: true, chargeLines: true },
       });
-    }, "RESERVATION_CONCURRENCY_CONFLICT");
+    };
+    return transaction
+      ? update(transaction)
+      : this.runSerializable(update, "RESERVATION_CONCURRENCY_CONFLICT");
   }
 
   private async reconcileReservationChargeLines(

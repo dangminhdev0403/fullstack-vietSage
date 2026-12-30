@@ -24,6 +24,7 @@ import { PrismaService } from "../../../prisma/prisma.service";
 import { ChannexApiClient, ChannexRevisionItem } from "./channex-api-client.service";
 import { ChannexAriSyncService } from "./channex-ari-sync.service";
 import { RequestRealtimeEmitter } from "../../../request-realtime.emitter";
+import { CodesService, formatReservationCodeWithOtaPrefix } from "../../codes/codes-public";
 import type {
   ChannexWebhookDto,
   ChannexSimulateBookingDto,
@@ -107,6 +108,7 @@ export class ChannexBookingIngestionService {
     @Optional()
     @Inject(RESERVATION_ROOM_ALLOCATION_SERVICE)
     private readonly roomAllocationService?: ReservationRoomAllocationServiceContract,
+    @Optional() private readonly codesService?: CodesService,
   ) {}
 
   /**
@@ -429,12 +431,19 @@ export class ChannexBookingIngestionService {
                 if (segmentPrepaidAmount) {
                   otaPrepaidTotal = otaPrepaidTotal.add(segmentPrepaidAmount);
                 }
+                const reservationCode = this.codesService
+                  ? formatReservationCodeWithOtaPrefix(
+                      await this.codesService.generateEntityCode("RESERVATION", tx),
+                      { isOta: true, channelName: attrs.ota_name },
+                    )
+                  : `${baseReservationCode.slice(0, 80 - suffix.length)}${suffix}`;
                 const reservationData: any = {
                   hotelId,
                   roomId: candidateRoom?.id ?? null,
                   roomTypeId: canonicalRoomTypeId,
                   roomTypeSnapshot: mappedTypeName,
-                  reservationCode: `${baseReservationCode.slice(0, 80 - suffix.length)}${suffix}`,
+                  reservationCode,
+                  externalBookingCode: otaCode,
                   groupCode,
                   guestDisplayName: guestName,
                   guestPhone: attrs.customer?.phone || null,
@@ -655,6 +664,7 @@ export class ChannexBookingIngestionService {
       }
       const ariResult = await this.channexAriSyncService.pushAri(hotelId, {
         availabilityOnly: true,
+        mappedRoomTypesOnly: true,
         ...(apiKey ? { apiKey } : {}),
       });
       if (!ariResult.success) {
@@ -1244,6 +1254,10 @@ export class ChannexBookingIngestionService {
    * Lấy danh sách các đơn đặt phòng OTA gần đây (dành cho Lễ tân và Quản trị)
    */
   async listOtaBookings(hotelId: string, query: OtaBookingPageQuery) {
+    const paymentCollect =
+      query.paymentCollect === "OTA"
+        ? Prisma.sql`AND m.metadata->>'paymentCollect' = 'ota'`
+        : Prisma.empty;
     const needle = query.q?.toLowerCase();
     const search = needle
       ? Prisma.sql`(
@@ -1306,7 +1320,7 @@ export class ChannexBookingIngestionService {
         LEFT JOIN "Reservation" r ON r.id = segment.id AND r."hotelId" = m."hotelId"
         LEFT JOIN "GuestStay" stay ON stay."reservationId" = r.id AND stay."hotelId" = m."hotelId"
         LEFT JOIN "Room" room ON room.id = r."roomId" AND room."hotelId" = m."hotelId"
-        WHERE m."hotelId" = ${hotelId} AND m.kind = 'booking'
+        WHERE m."hotelId" = ${hotelId} AND m.kind = 'booking' ${paymentCollect}
         GROUP BY m.id
       ),
       filtered AS (SELECT id, "createdAt" FROM facts WHERE matches_search ${channel} ${status}),

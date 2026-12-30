@@ -36,6 +36,7 @@ import {
 import { PrismaService } from "../../../prisma/prisma.service";
 import { AppLogger } from "../../../common/logging/app-logger.service";
 import {
+  ChannexAriSyncTrigger,
   GUEST_REQUEST_EVENT_PUBLISHER,
   NOOP_GUEST_REQUEST_EVENT_PUBLISHER,
   type GuestRequestEventPublisher,
@@ -187,9 +188,25 @@ export class BillingService {
     @Optional()
     @Inject(GUEST_REQUEST_EVENT_PUBLISHER)
     eventPublisher?: GuestRequestEventPublisher,
+    @Optional() private readonly channexAriSyncTrigger?: ChannexAriSyncTrigger,
   ) {
     this.eventPublisher = eventPublisher ?? NOOP_GUEST_REQUEST_EVENT_PUBLISHER;
     this.stayConversationCloser = this.eventPublisher;
+  }
+
+  private async syncCheckoutAvailability(hotelId: string, stayId: string): Promise<void> {
+    if (!this.channexAriSyncTrigger) return;
+    try {
+      const stay = await this.prisma.guestStay.findFirst({
+        where: { id: stayId, hotelId, checkedOutAt: { not: null } },
+        select: { plannedCheckOutAt: true },
+      });
+      if (stay) {
+        this.channexAriSyncTrigger.triggerCheckoutAvailabilitySync(hotelId, stay.plannedCheckOutAt);
+      }
+    } catch (error) {
+      this.logger.warn({ event: "CHECKOUT_AVAILABILITY_LOOKUP_FAILED", hotelId, stayId, error });
+    }
   }
 
   private async emitRoomStatusUpdatedAfterCheckout(hotelId: string, roomId?: string | null) {
@@ -1539,6 +1556,7 @@ export class BillingService {
 
     this.emitCheckoutHousekeepingTasks(createdHousekeepingTasks);
     if (issuedInvoice.status === InvoiceStatus.PAID) {
+      await this.syncCheckoutAvailability(hotelId, issuedInvoice.stayId);
       await this.emitRoomStatusUpdatedAfterCheckout(
         hotelId,
         (issuedInvoice as { stay?: { roomId?: string | null } }).stay?.roomId,
@@ -1831,6 +1849,7 @@ export class BillingService {
 
     this.emitCheckoutHousekeepingTasks(createdHousekeepingTasks);
     if (result.roomId) {
+      await this.syncCheckoutAvailability(hotelId, result.invoice.stayId);
       await this.emitRoomStatusUpdatedAfterCheckout(hotelId, result.roomId);
     }
     return {
@@ -2810,6 +2829,7 @@ export class BillingService {
 
     if (result.conversation) {
       this.emitCheckoutHousekeepingTasks(createdHousekeepingTasks);
+      await this.syncCheckoutAvailability(hotelId, result.conversation.stayId);
       await this.emitRoomStatusUpdatedAfterCheckout(hotelId, result.conversation.roomId);
       this.eventPublisher?.publishConversationClosed?.(result.conversation);
     }
@@ -3254,6 +3274,10 @@ export class BillingService {
       if ("conversation" in result) {
         if (result.conversation) {
           this.emitCheckoutHousekeepingTasks(createdHousekeepingTasks);
+          await this.syncCheckoutAvailability(
+            result.conversation.hotelId,
+            result.conversation.stayId,
+          );
           await this.emitRoomStatusUpdatedAfterCheckout(
             result.conversation.hotelId,
             result.conversation.roomId,
@@ -3346,6 +3370,7 @@ export class BillingService {
     folio: {
       openedAt?: Date | string | null;
       createdAt?: Date | string;
+      metadataJson?: unknown;
       room?: { roomNumber?: string | null; price?: Prisma.Decimal | number | null } | null;
       stay?: {
         checkedInAt?: Date | string | null;
@@ -3492,13 +3517,58 @@ export class BillingService {
     const hasDatedSchedule = scheduleByDate.size > 0;
     const hasUndatedSchedule = !hasDatedSchedule && orderedSchedule.length > 0;
 
-    if (!hasNightlyRateSnapshot && !hasDatedSchedule && !hasUndatedSchedule) {
+    const rawSegments: Array<{
+      effectiveFromYmd: string;
+      nightlyRate: number;
+    }> = Array.isArray((folio as any)?.metadataJson?.roomRateSegments)
+      ? (folio as any).metadataJson.roomRateSegments
+          .filter(
+            (seg: any) =>
+              seg &&
+              typeof seg.effectiveFromYmd === "string" &&
+              Number.isFinite(Number(seg.nightlyRate)),
+          )
+          .map((seg: any) => ({
+            effectiveFromYmd: seg.effectiveFromYmd,
+            nightlyRate: Number(seg.nightlyRate),
+          }))
+          .sort((a: { effectiveFromYmd: string }, b: { effectiveFromYmd: string }) =>
+            a.effectiveFromYmd.localeCompare(b.effectiveFromYmd),
+          )
+      : [];
+    const hasRateSegments = rawSegments.length > 0;
+
+    if (!hasNightlyRateSnapshot && !hasDatedSchedule && !hasUndatedSchedule && !hasRateSegments) {
       throw new ConflictException("MISSING_AGREED_ROOM_RATE_SNAPSHOT");
     }
 
     const computeRangeTotal = (nightCount: number, rangeStart: Date): Prisma.Decimal => {
       if (nightCount <= 0) {
         return new Prisma.Decimal(0);
+      }
+
+      if (hasRateSegments) {
+        const rangeStartYmd = toYmd(rangeStart, VIETNAM_TIME_ZONE);
+        let total = new Prisma.Decimal(0);
+        for (let i = 0; i < nightCount; i++) {
+          const nightYmd = addDaysYmd(rangeStartYmd, i);
+          let matchedRate: number | null = null;
+          for (const seg of rawSegments) {
+            if (seg.effectiveFromYmd <= nightYmd) {
+              matchedRate = seg.nightlyRate;
+            } else {
+              break;
+            }
+          }
+          const nightRate =
+            matchedRate !== null
+              ? new Prisma.Decimal(matchedRate)
+              : (unitPrice ?? new Prisma.Decimal(rawSegments[0].nightlyRate));
+          total = total.add(
+            isVnd ? nightRate.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP) : nightRate,
+          );
+        }
+        return isVnd ? total.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP) : total;
       }
 
       if (hasDatedSchedule) {
@@ -3574,7 +3644,12 @@ export class BillingService {
       rawBaseRate !== null && rawBaseRate !== undefined ? new Prisma.Decimal(rawBaseRate) : null;
     const baseSubtotal = baseNightlyRate ? baseNightlyRate.mul(nights) : null;
     const totalDifference = baseSubtotal ? subtotal.sub(baseSubtotal) : null;
-    const nightlyDifference = totalDifference && nights > 0 ? totalDifference.div(nights) : null;
+    const nightlyDifference =
+      totalDifference && nights > 0
+        ? isVnd
+          ? totalDifference.div(nights).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+          : totalDifference.div(nights)
+        : null;
     const rateComparison =
       baseNightlyRate && nightlyDifference
         ? {
@@ -5325,6 +5400,7 @@ export class BillingService {
     );
 
     this.emitCheckoutHousekeepingTasks(createdHousekeepingTasks);
+    await this.syncCheckoutAvailability(hotelId, stayId);
     try {
       const transferredStay = await this.prisma.guestStay.findFirst({
         where: { id: stayId, hotelId },

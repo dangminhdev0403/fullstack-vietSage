@@ -164,11 +164,6 @@ test("builds owner sidebar with operational modules and hotel settings", () => {
     [
       { key: "owner.home", href: "/owner/dashboard", label: "Tổng quan" },
       {
-        key: "owner.hotel.billing",
-        href: "/owner/hotels/hotel-1/billing",
-        label: "Tài chính & đối soát",
-      },
-      {
         key: "owner.hotel.reports",
         href: "/owner/hotels/hotel-1/reports",
         label: "Báo cáo & Phân tích",
@@ -176,22 +171,27 @@ test("builds owner sidebar with operational modules and hotel settings", () => {
       {
         key: "staff.rooms",
         href: "/owner/hotels/hotel-1/rooms",
-        label: "Sơ đồ phòng & Check In",
+        label: "Sơ đồ & Check-in",
+      },
+      {
+        key: "staff.room-plan",
+        href: "/owner/hotels/hotel-1/room-plan",
+        label: "Kế hoạch phòng",
       },
       {
         key: "staff.front-desk",
         href: "/owner/hotels/hotel-1/front-desk",
-        label: "Quản lý khách lưu trú",
+        label: "Khách lưu trú",
       },
       {
         key: "owner.hotel.channel-manager",
         href: "/owner/hotels/hotel-1/channel-manager",
-        label: "Kho Phòng & Kênh Bán",
+        label: "Quỹ phòng & OTA",
       },
       {
         key: "staff.billing",
         href: "/owner/hotels/hotel-1/checkout",
-        label: "Thanh toán & Doanh thu",
+        label: "Thu chi & Hóa đơn",
       },
       {
         key: "owner.hotel.profile",
@@ -248,6 +248,7 @@ test("builds full-featured owner sidebar including all front-desk operations and
   // Receptionist & Operational tools are fully included (owner uses owner.home for overview dashboard)
   assert.ok(!keys.includes("staff.dashboard"));
   assert.ok(keys.includes("staff.rooms"));
+  assert.ok(keys.includes("staff.room-plan"));
   assert.ok(keys.includes("staff.front-desk"));
   assert.ok(keys.includes("staff.requests"));
   assert.ok(keys.includes("staff.messages"));
@@ -259,7 +260,7 @@ test("builds full-featured owner sidebar including all front-desk operations and
 
   // Owner management, channel manager & centralized hotel settings
   assert.ok(keys.includes("owner.home"));
-  assert.ok(keys.includes("owner.hotel.billing"));
+  assert.ok(!keys.includes("owner.hotel.billing"));
   assert.ok(keys.includes("owner.hotel.reports"));
   assert.ok(!keys.includes("owner.hotel.rooms"));
   assert.ok(keys.includes("owner.hotel.channel-manager"));
@@ -533,7 +534,7 @@ test("maps HOTEL_HOUSEKEEPING to housekeeping and provides only room navigation"
   );
   assert.equal(
     navigation.find((item) => item.key === "staff.rooms")?.label,
-    "Sơ đồ phòng & Buồng phòng",
+    "Sơ đồ & Buồng phòng",
   );
 });
 

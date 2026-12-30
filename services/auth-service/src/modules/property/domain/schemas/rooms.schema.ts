@@ -249,6 +249,11 @@ export const listRoomsQuerySchema = z
       .trim()
       .regex(/^\d{4}-\d{2}-\d{2}$/, "businessDate phải có định dạng YYYY-MM-DD")
       .optional(),
+    businessEndDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "businessEndDate phải có định dạng YYYY-MM-DD")
+      .optional(),
   })
   .strict();
 
@@ -371,7 +376,14 @@ export const updateStayBodySchema = z
       .max(9_999_999_999.99, "Giá phòng vượt quá giới hạn cho phép")
       .optional(),
     roomId: z.string().trim().min(1, "Mã phòng đích không hợp lệ").max(64).optional(),
-    previousRoomStatus: z.enum(["PROCESSING", "AVAILABLE"]).optional(),
+    previousRoomStatus: z.enum(["PROCESSING", "AVAILABLE", "BLOCKED"]).optional(),
+    roomMovePricingMode: z.enum(["KEEP_CURRENT", "APPLY_FROM_TODAY"]).optional(),
+    newNightlyRate: z.coerce
+      .number()
+      .finite()
+      .nonnegative("Giá phòng không được là số âm")
+      .max(9_999_999_999.99, "Giá phòng vượt quá giới hạn cho phép")
+      .optional(),
     expectedUpdatedAt: z.coerce.date({ message: "Mốc cập nhật không hợp lệ" }).optional(),
   })
   .strict();

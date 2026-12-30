@@ -86,7 +86,6 @@ export function FrontDeskGroupsTable({
     },
   ], []);
 
-  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({ data: groups, columns, getRowId: (row) => row.groupCode, getCoreRowModel: getCoreRowModel() });
 
   return (
@@ -107,7 +106,30 @@ export function FrontDeskGroupsTable({
           </thead>
           <tbody className="divide-y divide-slate-200">
             {table.getRowModel().rows.map((row) => (
-              <tr key={row.id}>
+              <tr
+                key={row.id}
+                tabIndex={0}
+                onClick={(e) => {
+                  const target = e.target as HTMLElement | null;
+                  if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                    return;
+                  }
+                  lastFocusedTriggerRef.current = e.currentTarget;
+                  setActiveGroupCode(row.original.groupCode);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    const target = e.target as HTMLElement | null;
+                    if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                      return;
+                    }
+                    e.preventDefault();
+                    lastFocusedTriggerRef.current = e.currentTarget;
+                    setActiveGroupCode(row.original.groupCode);
+                  }
+                }}
+                className="cursor-pointer transition-colors hover:bg-slate-50/90 focus-visible:outline-2 focus-visible:outline-blue-700"
+              >
                 {row.getVisibleCells().map((cell) => (
                   <td key={cell.id} className={cell.column.id === "dates"
                     ? "hidden px-4 py-2 align-middle sm:table-cell" : "px-2 py-2 align-middle sm:px-4"}>

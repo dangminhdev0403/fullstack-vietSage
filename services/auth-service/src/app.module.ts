@@ -31,6 +31,7 @@ import { LocalMateModule } from "./modules/localmate/localmate.module";
 import { ChannelManagerModule } from "./modules/channel-manager/channel-manager.module";
 import { DirectBookingModule } from "./modules/direct-booking/direct-booking.module";
 import { HousekeepingModule } from "./modules/housekeeping/housekeeping.module";
+import { BreakfastModule } from "./modules/breakfast/breakfast.module";
 import { StayCheckInEventsModule } from "./shared/events";
 import {
   TELEGRAM_MARKETPLACE_DELEGATE,
@@ -70,6 +71,7 @@ import { TelegramMarketplaceBridgeService } from "./modules/marketplace/marketpl
     ChannelManagerModule,
     DirectBookingModule,
     HousekeepingModule,
+    BreakfastModule,
   ],
   controllers: [TelegramWebhookController],
   providers: [

@@ -172,7 +172,7 @@ test("KBTT validates write-only credentials, strips secret fields, preserves pas
       permissions: [permission],
       hotelId: "hotel-1",
     }).find((item) => item.key === "staff.front-desk");
-    assert.equal(entry?.label, "Quản lý khách lưu trú");
+    assert.equal(entry?.label, "Khách lưu trú");
     assert.equal(entry?.href, "/owner/hotels/hotel-1/front-desk");
   }
   for (const scope of [

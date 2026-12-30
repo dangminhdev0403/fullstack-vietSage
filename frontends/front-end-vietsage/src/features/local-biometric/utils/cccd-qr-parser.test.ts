@@ -19,8 +19,8 @@ test("parses the seven fields printed in a Vietnamese CCCD QR", () => {
 });
 
 test("parses 7 fields with trailing pipe and extra fields", () => {
-  const res = parseCccdQr("034205005951||DANG HOANG MINH|04032005|Nam|Binh Dinh|04032024|31032030|");
-  assert.equal(res.identityNumber, "034205005951");
+  const res = parseCccdQr("034205000001||DANG HOANG MINH|04032005|Nam|Binh Dinh|04032024|31032030|");
+  assert.equal(res.identityNumber, "034205000001");
   assert.equal(res.displayName, "DANG HOANG MINH");
   assert.equal(res.dateOfBirth, "2005-03-04");
   assert.equal(res.gender, "Nam");
@@ -29,20 +29,20 @@ test("parses 7 fields with trailing pipe and extra fields", () => {
 });
 
 test("parses 6 fields format without CMND", () => {
-  const res = parseCccdQr("034205005951|DANG HOANG MINH|04/03/2005|Nam|Binh Dinh|04/03/2024");
-  assert.equal(res.identityNumber, "034205005951");
+  const res = parseCccdQr("034205000001|DANG HOANG MINH|04/03/2005|Nam|Binh Dinh|04/03/2024");
+  assert.equal(res.identityNumber, "034205000001");
   assert.equal(res.displayName, "DANG HOANG MINH");
   assert.equal(res.dateOfBirth, "2005-03-04");
 });
 
 test("parses 3-line MRZ from card back", () => {
   const mrz = [
-    "IDVNM2050059513034205005951<<6",
+    "IDVNM2050000013034205000001<<6",
     "0503040M3003046VNM<<<<<<<<<<<8",
     "DANG<HOANG<MINH<<<<<<<<<<<<<<"
   ].join("\n");
   const res = parseCccdQr(mrz);
-  assert.equal(res.identityNumber, "034205005951");
+  assert.equal(res.identityNumber, "034205000001");
   assert.equal(res.displayName, "DANG HOANG MINH");
   assert.equal(res.dateOfBirth, "2005-03-04");
   assert.equal(res.gender, "Nam");

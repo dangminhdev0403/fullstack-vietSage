@@ -140,6 +140,7 @@ const baseStaffRoomsResource = createResource<{ hotelId: string }>()({
         input?.zone ?? "",
         input?.vipOnly ?? false,
         input?.businessDate ?? "",
+        input?.businessEndDate ?? "",
         input?.page ?? 1,
         input?.limit ?? 50,
       ],

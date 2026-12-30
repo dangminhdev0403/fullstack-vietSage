@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getCoreRowModel, getFilteredRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
@@ -397,11 +397,12 @@ export function InHouseReconciliation({
     },
     refetchOnMount: "always", refetchOnWindowFocus: false, refetchOnReconnect: false, staleTime: 0, gcTime: 0,
   });
+  const refetchConnection = connection.refetch;
   useEffect(() => {
-    if (query.data && canRestoreSession && connection.dataUpdatedAt < query.dataUpdatedAt) void connection.refetch();
+    if (query.data && canRestoreSession && connection.dataUpdatedAt < query.dataUpdatedAt) void refetchConnection();
     if (query.data && connection.data?.status === "CONNECTED" && connection.dataUpdatedAt < query.dataUpdatedAt
-      && Object.values(query.data.sources).some((source) => source.state === "NOT_CONNECTED")) void connection.refetch();
-  }, [query.data, query.dataUpdatedAt, connection.data?.status, connection.dataUpdatedAt, connection.refetch, canRestoreSession]);
+      && Object.values(query.data.sources).some((source) => source.state === "NOT_CONNECTED")) void refetchConnection();
+  }, [query.data, query.dataUpdatedAt, connection.data?.status, connection.dataUpdatedAt, refetchConnection, canRestoreSession]);
   useEffect(() => {
     if (syncHotel === hotelId && query.isFetchedAfterMount && !query.isFetching) setCompletedHotel(hotelId);
   }, [hotelId, syncHotel, query.isFetchedAfterMount, query.isFetching]);
@@ -512,11 +513,14 @@ export function InHouseReconciliation({
   const visible = sorted.slice((currentPage - 1) * 20, currentPage * 20);
   const selectedCurrent = selected ? rows.find((row) => row.id === selected.id) : null;
   const ready = connected && query.isSuccess && !query.isError && !refresh.isError && !pending;
-  const isRowSendable = (row: KbttReconciliationRow): boolean => {
-    if (!ready || !canManage || !row.occupantId || !canRetryReconciledGuest(row)) return false;
-    const sourceState = row.kind ? query.data?.sources?.[row.kind]?.state : undefined;
-    return sourceState !== "NEEDS_LOGIN" && sourceState !== "NOT_CONNECTED";
-  };
+  const isRowSendable = useCallback(
+    (row: KbttReconciliationRow): boolean => {
+      if (!ready || !canManage || !row.occupantId || !canRetryReconciledGuest(row)) return false;
+      const sourceState = row.kind ? query.data?.sources?.[row.kind]?.state : undefined;
+      return sourceState !== "NEEDS_LOGIN" && sourceState !== "NOT_CONNECTED";
+    },
+    [ready, canManage, query.data?.sources],
+  );
 
   const getRowSendBlockedReason = (row: KbttReconciliationRow | null | undefined): string | null => {
     if (!ready) return "Cần kết nối BCA trước khi gửi.";
@@ -548,7 +552,7 @@ export function InHouseReconciliation({
             isRowSendable(row),
           )
         : [],
-    [canManage, ready, sorted, query.data],
+    [canManage, ready, sorted, isRowSendable],
   );
   const sendableVisibleRows = useMemo(
     () =>
@@ -557,7 +561,7 @@ export function InHouseReconciliation({
             isRowSendable(row),
           )
         : [],
-    [canManage, ready, visible, query.data],
+    [canManage, ready, visible, isRowSendable],
   );
   const sendableIdSet = useMemo(
     () => new Set(sendableFilteredRows.map((row) => row.occupantId)),
@@ -1121,10 +1125,28 @@ export function InHouseReconciliation({
                 return (
                   <tr
                     key={row.id}
-                    className={`align-middle transition-colors ${isChecked ? "bg-emerald-50/50 hover:bg-emerald-50/80" : "hover:bg-slate-50"}`}
+                    tabIndex={0}
+                    onClick={(e) => {
+                      const target = e.target as HTMLElement | null;
+                      if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                        return;
+                      }
+                      openDetail(row, e.currentTarget);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        const target = e.target as HTMLElement | null;
+                        if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                          return;
+                        }
+                        e.preventDefault();
+                        openDetail(row, e.currentTarget);
+                      }
+                    }}
+                    className={`cursor-pointer align-middle transition-colors focus-visible:outline-2 focus-visible:outline-emerald-700 ${isChecked ? "bg-emerald-50/50 hover:bg-emerald-50/80" : "hover:bg-slate-50"}`}
                   >
                     {canManage ? (
-                      <td className="px-2 py-2 text-center sm:px-3">
+                      <td className="px-2 py-2 text-center sm:px-3" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
                           aria-label={`Chọn gửi BCA cho ${row.fullName}`}

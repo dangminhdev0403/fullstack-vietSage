@@ -31,6 +31,7 @@ import type {
   AdminHotelReportsOverviewResponse,
 } from "@/features/admin-hotel-reports/types/admin-hotel-reports-contract";
 import { readServerSessionTokens } from "@/libs/server-session-tokens";
+import type { ReservationExcelResponses } from "../types/reservation-excel-contract";
 
 export type AdminServiceOptions = {
   baseUrl: string;
@@ -93,6 +94,20 @@ export class AdminService {
     });
 
     return unwrapApiEnvelope<TenantOwnerPage>(payload).data;
+  }
+
+  async requestReservationExcel<Operation extends keyof ReservationExcelResponses>(
+    hotelId: string,
+    operation: Operation,
+    body?: unknown,
+  ): Promise<ReservationExcelResponses[Operation]> {
+    const payload = await this.authenticatedRequest<unknown>({
+      method: operation === "template" ? "GET" : "POST",
+      path: `/hotels/${encodeURIComponent(hotelId)}/reservations/excel/${operation}`,
+      body,
+      timeoutMs: operation === "commit" ? 52_000 : undefined,
+    });
+    return unwrapApiEnvelope<ReservationExcelResponses[Operation]>(payload).data;
   }
 
   async listTenantOptions(accessToken?: string): Promise<TenantOption[]> {

@@ -42,6 +42,7 @@ export interface AdminHotelReportOverviewItem {
   hotelId: string;
   code: string;
   name: string;
+  ownerName?: string | null;
   status: string;
   province: string | null;
   area: string | null;
