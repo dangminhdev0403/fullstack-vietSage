@@ -2151,8 +2151,13 @@ export class ReservationsRepository {
                 source: "RESERVATION_CHARGE_LINE",
                 chargeLineId: extra.id,
                 reservationId: reservation.id,
-                ...(["BREAKFAST", "BREAKFAST_CHILD"].includes(extra.codeSnapshot?.trim().toUpperCase() ?? "")
-                  ? { breakfastEntitlement: true, serviceDate: extra.serviceDate ? formatHotelDate(extra.serviceDate) : null }
+                ...(["BREAKFAST", "BREAKFAST_CHILD"].includes(
+                  extra.codeSnapshot?.trim().toUpperCase() ?? "",
+                )
+                  ? {
+                      breakfastEntitlement: true,
+                      serviceDate: extra.serviceDate ? formatHotelDate(extra.serviceDate) : null,
+                    }
                   : {}),
               },
               postedAt: now,

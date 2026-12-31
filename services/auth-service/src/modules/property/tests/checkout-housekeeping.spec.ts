@@ -94,21 +94,25 @@ describe("Checkout Housekeeping Integration", () => {
   it("blocks direct checkout before releasing a room with an unresolved breakfast", async () => {
     mockTx.guestStay.findUniqueOrThrow.mockResolvedValueOnce({
       id: stayId,
-      breakfastOrders: [{
-        serviceDate: "2020-01-01",
-        servingSlot: "07:30-08:30",
-        hotel: { timezone: "Asia/Ho_Chi_Minh" },
-      }],
+      breakfastOrders: [
+        {
+          serviceDate: "2020-01-01",
+          servingSlot: "07:30-08:30",
+          hotel: { timezone: "Asia/Ho_Chi_Minh" },
+        },
+      ],
     });
 
-    await expect(repository.checkOutStay({
-      hotelId,
-      stayId,
-      roomId,
-      actorUserId,
-      tenantId,
-      nextRoomStatus: RoomStatus.PROCESSING,
-    })).rejects.toThrow("Bữa sáng ngày 01/01/2020");
+    await expect(
+      repository.checkOutStay({
+        hotelId,
+        stayId,
+        roomId,
+        actorUserId,
+        tenantId,
+        nextRoomStatus: RoomStatus.PROCESSING,
+      }),
+    ).rejects.toThrow("Bữa sáng ngày 01/01/2020");
     expect(mockTx.room.updateMany).not.toHaveBeenCalled();
     expect(mockTx.guestSession.updateMany).not.toHaveBeenCalled();
     expect(mockTx.housekeepingTask.create).not.toHaveBeenCalled();

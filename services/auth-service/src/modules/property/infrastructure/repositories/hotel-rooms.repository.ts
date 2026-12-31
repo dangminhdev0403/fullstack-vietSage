@@ -34,7 +34,7 @@ import {
   firstOpenBreakfast,
   moveOpenBreakfastOrders,
   reconcileBreakfastCheckout,
-} from "../../../breakfast/breakfast-stay-public";
+} from "../../../breakfast/breakfast-public";
 import { inferCitizenshipKind } from "../../domain/infer-citizenship-kind";
 import { roomListInclude, type RoomListRow } from "./hotel-repository.types";
 import {

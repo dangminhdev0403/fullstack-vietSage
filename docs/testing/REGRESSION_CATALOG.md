@@ -2,17 +2,17 @@
 
 # VietSage Regression Catalog
 
-> **Source of Truth:** `docs/testing/regression-catalog.json` | **Version:** `1` | **Updated:** `2026-12-10` | **Total Cases:** **40**
+> **Source of Truth:** `docs/testing/regression-catalog.json` | **Version:** `1` | **Updated:** `2026-12-31` | **Total Cases:** **41**
 
 ## Summary
 
 | Metric | Value |
 | --- | ---: |
-| Total Regression Cases | 40 |
-| By Status | active: 38 · open_bug: 0 · known_open_audit: 2 · retired: 0 |
-| By Severity | P0: 21 · P1: 16 · P2: 3 |
-| Unit-Test Coverage (non-retired) | 37/40 (92.5%) |
-| Browser-Required Cases | 35 |
+| Total Regression Cases | 41 |
+| By Status | active: 39 · open_bug: 0 · known_open_audit: 2 · retired: 0 |
+| By Severity | P0: 21 · P1: 17 · P2: 3 |
+| Unit-Test Coverage (non-retired) | 38/41 (92.7%) |
+| Browser-Required Cases | 36 |
 | Visual-Test Linked Cases | 8 |
 | Repeated Regressions (count >= 2) | 4 |
 | P0 Cases Missing Unit Tests | 0 |
@@ -21,7 +21,7 @@
 
 | Domain | Description | Total | P0 | P1 | P2 | Unit Covered | Open Bugs/Audits |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `checkout` | Check-out, Quyết toán, Công nợ & Trạng thái phòng | 10 | 7 | 3 | 0 | 10/10 | 2 |
+| `checkout` | Check-out, Quyết toán, Công nợ & Trạng thái phòng | 11 | 7 | 4 | 0 | 11/11 | 2 |
 | `rooms_booking` | Sơ đồ phòng, Đặt trước, Check-in & Xung đột | 10 | 4 | 4 | 2 | 7/10 | 0 |
 | `reports_ledger` | Sổ Doanh thu, Công nợ & Kho hàng | 4 | 1 | 3 | 0 | 4/4 | 0 |
 | `channel_rbac` | Channel Manager & Phân quyền đa vai trò | 3 | 2 | 1 | 0 | 3/3 | 0 |
@@ -68,7 +68,7 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 
 ## Cases by Domain
 
-### Check-out, Quyết toán, Công nợ & Trạng thái phòng (`checkout` — 10)
+### Check-out, Quyết toán, Công nợ & Trạng thái phòng (`checkout` — 11)
 
 | ID | Sev | Status | Reg# | Title | Roles | Automation | Last Verified |
 | --- | --- | --- | ---: | --- | --- | --- | --- |
@@ -79,11 +79,12 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 | `REG-CHK-005` | **P1** | `active` | 1 | Sửa thông tin/giá phòng trực tiếp khi khách đang ở (in-house) đồng bộ ngay sang Check-out & folio | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 2 test(s) · browser | `pass` 2026-12-07 `9952a33a` |
 | `REG-CHK-006` | **P0** | `active` | 1 | Bấm nút filter/phân trang/tab tại /owner/hotels/{hotelId}/checkout giữ nguyên trang, không redirect về /dashboard | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 2 test(s) · browser | `pass` 2026-12-07 `f80197aa` |
 | `REG-CHK-007` | **P0** | `active` | 1 | Checkout đã trả trước / đủ cọc áp cọc đúng 1 lần, số dư = 0, folio đóng sạch, không thu trùng lần hai | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `e2e` · 2 test(s) · browser · vis:`CHECKOUT_PREPAID` · db:`checkout_prepaid_refund` | `pass` 2026-10-31 |
+| `REG-CHK-008` | **P1** | `active` | 1 | Danh sách hóa đơn tải thêm cập nhật sau thanh toán và thay đổi phòng | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 1 test(s) · browser | `unverified_in_browser` 2026-12-31 `abfa952a` |
 | `REG-AUD-001` | **P0** | `known_open_audit` | 0 | [AUDIT C1] Chặn cộng trực tiếp dịch vụ khác tiền tệ (VD: USD vào folio VND) nếu chưa có quy đổi FX snapshot | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `partial` · 2 test(s) · headless | `gap` 2026-10-23 |
 | `REG-AUD-002` | **P0** | `active` | 0 | [AUDIT C2] Không thu lại tiền phòng đối với booking OTA đã thu trước (payment_collect: "ota") | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 2 test(s) · headless | `pass` 2026-12-10 `356093b7` |
 | `REG-AUD-003` | **P1** | `known_open_audit` | 0 | [AUDIT H1] Tính số đêm phòng theo cam kết đặt phòng (committed nights) thay vì thời gian trôi qua khi chưa xác nhận early departure | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `partial` · 1 test(s) · browser | `gap` 2026-10-23 |
 
-<details><summary>Chi tiết kịch bản & Invariants (10 cases)</summary>
+<details><summary>Chi tiết kịch bản & Invariants (11 cases)</summary>
 
 #### `REG-CHK-001` — Check-out nhanh mặc định Đang dọn (PROCESSING), thêm nút Đang dọn/Khóa phòng ở phòng Trống & đổi lại trạng thái phòng tại tab Check-out
 - **Severity / Status:** `P0` / `active` | **Origin:** `conversation:ac50a88b` (2026-12-10, commit: `pending`) | **Safe in Prod:** `false`
@@ -163,6 +164,18 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 - **Expected Invariants:** Khoản cọc được áp đúng 1 lần duy nhất (deposit_consumed_once); Số dư invoice sau quyết toán bằng 0 (balance_zero); Folio đóng sạch ở trạng thái CLOSED (folio_closed) và không tạo thêm khoản thu trùng lần hai (no_duplicate_payment)
 - **Affected Files:** `services/auth-service/src/modules/billing/application/billing.service.ts`, `frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx`, `frontends/front-end-vietsage/src/features/hotel-ops/components/room-checkout-settlement-modal.tsx`
 - **Unit Tests:** `services/auth-service/src/modules/billing/tests/billing-receivables-and-deposits.spec.ts`, `services/auth-service/src/modules/billing/tests/billing.service.checkout-safety.spec.ts`
+
+#### `REG-CHK-008` — Danh sách hóa đơn tải thêm cập nhật sau thanh toán và thay đổi phòng
+- **Severity / Status:** `P1` / `active` | **Origin:** `code-change-summary-audit` (2026-12-31, commit: `abfa952a`) | **Safe in Prod:** `false`
+- **Routes:** `/owner/hotels/{hotelId}/checkout`, `/hotels/{hotelId}/billing`
+- **Symptom:** Danh sách hóa đơn infinite-query có thể giữ số tiền hoặc trạng thái cũ sau thanh toán, trả phòng hoặc thay đổi phòng dù dữ liệu server đã cập nhật.
+- **Root Cause:** Hàm invalidate chung chưa gọi resource billing-folio-list; prefix billing cũ không khớp key vietsage/hotel/hotelId/billing-folio-list và initialData không thay thế cache đã tồn tại.
+- **Preconditions:** Cache có danh sách hóa đơn và nhiều bộ lọc hoặc nhiều trang của cùng khách sạn
+- **Steps:** 1. Mở trang thanh toán, tải thêm hóa đơn và sử dụng bộ lọc. 2. Thanh toán hoặc trả phòng một hóa đơn rồi kiểm tra danh sách cập nhật. 3. Kiểm tra các cache danh sách của khách sạn khác không bị invalidate.
+- **Expected Invariants:** Thay đổi khách sạn invalidate mọi bộ lọc và toàn bộ trang trong resource folio-list của đúng khách sạn; Không invalidate folio-list của khách sạn khác; Không có hotelId thì không invalidate cache; giữ các trang đã tải cho đến khi refetch hoàn tất
+- **Affected Files:** `frontends/front-end-vietsage/src/features/hotel-ops/utils/invalidate-hotel-realtime-queries.ts`, `frontends/front-end-vietsage/src/features/billing/resources/folio-list-resource.ts`, `frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx`
+- **Unit Tests:** `frontends/front-end-vietsage/src/features/hotel-ops/utils/invalidate-hotel-realtime-queries.test.ts`
+- **Last Verification Note:** Hai test Node cache đạt với QueryClient và resource thực; chưa xác minh trình duyệt.
 
 #### `REG-AUD-001` — [AUDIT C1] Chặn cộng trực tiếp dịch vụ khác tiền tệ (VD: USD vào folio VND) nếu chưa có quy đổi FX snapshot
 - **Severity / Status:** `P0` / `known_open_audit` | **Origin:** `audit:billing-checkout-correctness-audit-2026-10-23.md` (2026-10-23, commit: `null`) | **Safe in Prod:** `false`

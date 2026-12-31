@@ -126,7 +126,8 @@ export class BreakfastGoogleSheetsService {
           norm.includes("breakfast") ||
           norm.includes("mon an sang")
         );
-      }) ?? titles[0];
+      }) ??
+      titles[0];
 
     const safeTitle = targetTitle.replace(/'/g, "''");
     const valuesMap = await batchGetSpreadsheetValues(spreadsheetId, [`'${safeTitle}'!A1:Z500`]);

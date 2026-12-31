@@ -81,26 +81,31 @@ describe("BillingService checkout safety", () => {
   });
 
   it("shows the next unresolved breakfast at checkout without charging it as a service", async () => {
-    const service = createService({}, {
-      getFolioSummary: jest.fn().mockResolvedValue({
-        latestItemPostedAt: null,
-        grouped: [],
-        folio: {
-          id: "folio-1",
-          hotelId: "hotel-1",
-          stayId: "stay-1",
-          status: FolioStatus.OPEN,
-          totalAmount: new Prisma.Decimal(400000),
-          stay: {
-            breakfastOrders: [{
-              serviceDate: "2026-07-18",
-              servingSlot: "07:30-08:30",
-              hotel: { timezone: "Asia/Ho_Chi_Minh" },
-            }],
+    const service = createService(
+      {},
+      {
+        getFolioSummary: jest.fn().mockResolvedValue({
+          latestItemPostedAt: null,
+          grouped: [],
+          folio: {
+            id: "folio-1",
+            hotelId: "hotel-1",
+            stayId: "stay-1",
+            status: FolioStatus.OPEN,
+            totalAmount: new Prisma.Decimal(400000),
+            stay: {
+              breakfastOrders: [
+                {
+                  serviceDate: "2026-07-18",
+                  servingSlot: "07:30-08:30",
+                  hotel: { timezone: "Asia/Ho_Chi_Minh" },
+                },
+              ],
+            },
           },
-        },
-      }),
-    });
+        }),
+      },
+    );
 
     const summary = await service.getFolioSummary("staff", "role", "hotel-1", "folio-1");
     expect(summary.breakfastCheckout).toEqual({
@@ -3652,11 +3657,13 @@ describe("Checkout expected balance guard", () => {
       room: {},
       stay: {
         breakfastOrders: breakfastDate
-          ? [{
-              serviceDate: breakfastDate,
-              servingSlot: "06:30-07:30",
-              hotel: { timezone: "Asia/Ho_Chi_Minh" },
-            }]
+          ? [
+              {
+                serviceDate: breakfastDate,
+                servingSlot: "06:30-07:30",
+                hotel: { timezone: "Asia/Ho_Chi_Minh" },
+              },
+            ]
           : [],
       },
     };
@@ -3717,7 +3724,9 @@ describe("Checkout expected balance guard", () => {
       async (existingBalance) => {
         const f = guardedFixture(existingBalance, "2026-07-19");
         await expect(
-          f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", { isEarlyDeparture: true }),
+          f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", {
+            isEarlyDeparture: true,
+          }),
         ).rejects.toThrow("Bữa sáng ngày 19/07/2026, khung 06:30-07:30");
         expect(f.tx.invoice.create).not.toHaveBeenCalled();
         expect(f.tx.guestBreakfastOrder.updateMany).not.toHaveBeenCalled();
@@ -3728,7 +3737,9 @@ describe("Checkout expected balance guard", () => {
 
     it("cancels only this stay's future open meals without adding them to the invoice", async () => {
       const f = guardedFixture(undefined, "2026-07-20");
-      await f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", { isEarlyDeparture: true });
+      await f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", {
+        isEarlyDeparture: true,
+      });
       expect(f.tx.guestBreakfastOrder.updateMany).toHaveBeenCalledWith({
         where: {
           hotelId: "hotel-1",

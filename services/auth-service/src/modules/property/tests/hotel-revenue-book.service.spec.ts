@@ -1430,23 +1430,25 @@ describe("hotel revenue book workflows", () => {
     tx.hotelServiceCategory.findMany.mockResolvedValue([
       { id: "catalog", name: "Ăn sáng", sortOrder: 1 },
     ]);
-    tx.folio.findMany.mockResolvedValue([{
-      id: "f1",
-      currency: "VND",
-      roomId: "room-1",
-      room: { roomNumber: "101" },
-      openedAt: postedAt,
-      folioNumber: "F1",
-      stay: { guestDisplayName: "Nguyễn Minh", kbttGuestDeclarations: [] },
-      payments: [],
-      bookingPaymentAllocations: [],
-      hotelReceivables: [],
-      items: [
-        { ...item, voidedAt },
-        { ...item, sourceType: "ROOM", billingSourceSnapshot: { breakfastEntitlement: true } },
-        { ...item, sourceType: "MANUAL", totalSnapshot: D(12000) },
-      ],
-    }]);
+    tx.folio.findMany.mockResolvedValue([
+      {
+        id: "f1",
+        currency: "VND",
+        roomId: "room-1",
+        room: { roomNumber: "101" },
+        openedAt: postedAt,
+        folioNumber: "F1",
+        stay: { guestDisplayName: "Nguyễn Minh", kbttGuestDeclarations: [] },
+        payments: [],
+        bookingPaymentAllocations: [],
+        hotelReceivables: [],
+        items: [
+          { ...item, voidedAt },
+          { ...item, sourceType: "ROOM", billingSourceSnapshot: { breakfastEntitlement: true } },
+          { ...item, sourceType: "MANUAL", totalSnapshot: D(12000) },
+        ],
+      },
+    ]);
     const query = { from: "2026-11-13", to: "2026-11-14", serviceCategoryId: "system:breakfast" };
     const book = await service.getBook("user-a", "role-a", "hotel-a", query);
     expect(book.serviceCategories.map((c) => c.name)).toEqual(["Ăn sáng", "Ăn sáng (dịch vụ)"]);
@@ -1495,8 +1497,18 @@ describe("hotel revenue book workflows", () => {
       invoices: [],
       items: [
         { ...item, id: "qr", sourceType: "BREAKFAST_ORDER" },
-        { ...item, id: "extra", sourceType: "ROOM", billingSourceSnapshot: { breakfastEntitlement: true } },
-        { ...item, id: "earlier", sourceType: "MANUAL", postedAt: new Date("2026-11-12T01:00:00Z") },
+        {
+          ...item,
+          id: "extra",
+          sourceType: "ROOM",
+          billingSourceSnapshot: { breakfastEntitlement: true },
+        },
+        {
+          ...item,
+          id: "earlier",
+          sourceType: "MANUAL",
+          postedAt: new Date("2026-11-12T01:00:00Z"),
+        },
         { ...item, id: "today", sourceType: "MANUAL" },
       ],
     });
@@ -1513,7 +1525,9 @@ describe("hotel revenue book workflows", () => {
       field: "OTHER_REVENUE",
       amount: 15000,
     });
-    expect(folioItem.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "today" } }));
+    expect(folioItem.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "today" } }),
+    );
     expect(folioItem.updateMany).not.toHaveBeenCalled();
   });
 

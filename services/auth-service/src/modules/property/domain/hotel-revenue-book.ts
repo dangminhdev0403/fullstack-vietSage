@@ -301,9 +301,10 @@ export function filterRevenueBookEntries(
       const id = filters.serviceCategoryId;
       if (
         !entry.serviceCategoryRevenues[id] &&
-        !entry.revenueLines.some((line) =>
-          line.serviceCategoryRevenues[id] ||
-          (id === BREAKFAST_REVENUE_CATEGORY.id && line.breakfastDetails?.length),
+        !entry.revenueLines.some(
+          (line) =>
+            line.serviceCategoryRevenues[id] ||
+            (id === BREAKFAST_REVENUE_CATEGORY.id && line.breakfastDetails?.length),
         )
       ) {
         return false;

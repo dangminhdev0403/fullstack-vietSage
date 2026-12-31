@@ -46,7 +46,7 @@ export const BREAKFAST_STATUS_TONES: Record<BreakfastOrderStatus | "UNORDERED", 
 export function formatBreakfastPrice(
   amount: number,
   currency = "VND",
-  freeLabel = "Kèm phòng (0đ)",
+  freeLabel = "0đ",
 ): string {
   if (!Number.isFinite(amount) || amount <= 0) {
     return freeLabel;

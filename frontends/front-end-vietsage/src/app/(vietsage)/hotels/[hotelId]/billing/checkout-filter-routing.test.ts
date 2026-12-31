@@ -198,6 +198,15 @@ function createWorkspaceHarness(options: {
     if (id === "@/features/hotel-ops/utils/hotel-ops-tab-sync") {
       return { publishHotelRoomChange: () => {} };
     }
+    if (id === "@/features/hotel-ops/repositories/staff-rooms-repository") {
+      return { staffRoomsRepository: { updateStatus: async () => {} } };
+    }
+    if (id === "@/features/hotel-ops/resources/staff-rooms-resource") {
+      return { staffRoomsResource: { bind: () => ({ queries: { list: { options: () => ({}) } } }) } };
+    }
+    if (id === "@/features/hotel-ops/utils/check-in-error") {
+      return { formatFriendlyHotelOpsError: (error: unknown) => String(error) };
+    }
     throw new Error(`Unexpected import in test: ${id}`);
   };
 

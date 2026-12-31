@@ -45,7 +45,7 @@ import {
   breakfastCheckoutNotice,
   firstOpenBreakfast,
   reconcileBreakfastCheckout,
-} from "../../breakfast/breakfast-stay-public";
+} from "../../breakfast/breakfast-public";
 import { CodesService } from "../../codes/codes-public";
 import { HotelAccessService } from "../../property/property-public";
 import { activeGuestRequestStatuses } from "../../guest-operations/guest-operations-public";

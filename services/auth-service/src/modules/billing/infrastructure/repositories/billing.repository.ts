@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { FolioStatus, Prisma } from "@prisma/client";
-import { firstOpenBreakfast } from "../../../breakfast/breakfast-stay-public";
+import { firstOpenBreakfast } from "../../../breakfast/breakfast-public";
 import { PrismaService } from "../../../../prisma/prisma.service";
 
 export const folioListSelect = {

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-10",
+  "updatedAt": "2026-12-31",
   "domains": {
     "checkout": "Check-out, Quyết toán, Công nợ & Trạng thái phòng",
     "rooms_booking": "Sơ đồ phòng, Đặt trước, Check-in & Xung đột",
@@ -433,6 +433,63 @@
         "date": "2026-10-31",
         "commit": null,
         "result": "pass"
+      }
+    },
+    {
+      "id": "REG-CHK-008",
+      "title": "Danh sách hóa đơn tải thêm cập nhật sau thanh toán và thay đổi phòng",
+      "domain": "checkout",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-31",
+        "source": "code-change-summary-audit",
+        "commit": "abfa952a"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/owner/hotels/{hotelId}/checkout",
+        "/hotels/{hotelId}/billing"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/hotel-ops/utils/invalidate-hotel-realtime-queries.ts",
+        "frontends/front-end-vietsage/src/features/billing/resources/folio-list-resource.ts",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx"
+      ],
+      "symptom": "Danh sách hóa đơn infinite-query có thể giữ số tiền hoặc trạng thái cũ sau thanh toán, trả phòng hoặc thay đổi phòng dù dữ liệu server đã cập nhật.",
+      "rootCause": "Hàm invalidate chung chưa gọi resource billing-folio-list; prefix billing cũ không khớp key vietsage/hotel/hotelId/billing-folio-list và initialData không thay thế cache đã tồn tại.",
+      "preconditions": [
+        "Cache có danh sách hóa đơn và nhiều bộ lọc hoặc nhiều trang của cùng khách sạn."
+      ],
+      "steps": [
+        "Mở trang thanh toán, tải thêm hóa đơn và sử dụng bộ lọc.",
+        "Thanh toán hoặc trả phòng một hóa đơn rồi kiểm tra danh sách cập nhật.",
+        "Kiểm tra các cache danh sách của khách sạn khác không bị invalidate."
+      ],
+      "expectedInvariants": [
+        "Thay đổi khách sạn invalidate mọi bộ lọc và toàn bộ trang trong resource folio-list của đúng khách sạn.",
+        "Không invalidate folio-list của khách sạn khác.",
+        "Không có hotelId thì không invalidate cache; giữ các trang đã tải cho đến khi refetch hoàn tất."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "frontends/front-end-vietsage/src/features/hotel-ops/utils/invalidate-hotel-realtime-queries.test.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-31",
+        "result": "unverified_in_browser",
+        "commit": "abfa952a",
+        "note": "Hai test Node cache đạt với QueryClient và resource thực; chưa xác minh trình duyệt."
       }
     },
     {

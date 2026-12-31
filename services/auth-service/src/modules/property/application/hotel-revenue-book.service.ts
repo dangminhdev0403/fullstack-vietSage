@@ -453,18 +453,20 @@ export class HotelRevenueBookService {
                   .neg()
               : item.totalSnapshot;
           const snapshot = item.billingSourceSnapshot;
-          const breakfast = category === "BREAKFAST"
-            ? {
-                description: item.sourceType === "ROOM"
-                  ? `${item.nameSnapshot} × ${item.quantity}`
-                  : item.descriptionSnapshot || item.nameSnapshot,
-                isPrepaid: item.sourceType === "ROOM",
-                serviceDate: jsonText(snapshot, "serviceDate"),
-                servingSlot: jsonText(snapshot, "servingSlot"),
-                deliveryMode: jsonText(snapshot, "deliveryMode"),
-                includedPortions: Math.trunc(jsonNumber(snapshot, "includedPortions")),
-              }
-            : undefined;
+          const breakfast =
+            category === "BREAKFAST"
+              ? {
+                  description:
+                    item.sourceType === "ROOM"
+                      ? `${item.nameSnapshot} × ${item.quantity}`
+                      : item.descriptionSnapshot || item.nameSnapshot,
+                  isPrepaid: item.sourceType === "ROOM",
+                  serviceDate: jsonText(snapshot, "serviceDate"),
+                  servingSlot: jsonText(snapshot, "servingSlot"),
+                  deliveryMode: jsonText(snapshot, "deliveryMode"),
+                  includedPortions: Math.trunc(jsonNumber(snapshot, "includedPortions")),
+                }
+              : undefined;
           charges.push({ date: item.postedAt, amount, category, serviceCategoryId, breakfast });
           if (item.voidedAt && item.voidedAt < end)
             charges.push({
