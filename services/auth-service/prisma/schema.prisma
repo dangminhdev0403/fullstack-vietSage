@@ -4107,6 +4107,9 @@ model HotelBreakfastConfig {
   timeSlotsJson         Json                @default("[\"06:30-07:30\",\"07:30-08:30\",\"08:30-09:30\"]")
   cutoffMode            BreakfastCutoffMode @default(PREVIOUS_DAY)
   cutoffTime            String              @default("21:00") @db.VarChar(8)
+  preparationMinutes    Int                 @default(30)
+  includePerGuest       Boolean             @default(false)
+  includedValue         Int                 @default(0)
   allowRestaurantDineIn Boolean             @default(true)
   allowRoomDelivery     Boolean             @default(false)
   defaultNotice         String?             @db.VarChar(500)
@@ -4167,6 +4170,10 @@ model GuestBreakfastOrder {
   servingSlot        String                        @db.VarChar(32)
   deliveryMode       BreakfastDeliveryMode         @default(RESTAURANT)
   guestCountSnapshot Int                           @default(1)
+  lockAt             DateTime?
+  withdrawnAt        DateTime?
+  includedAmount     Decimal                       @default(0) @db.Decimal(12, 2)
+  includedPortions   Int                           @default(0)
   guestNote          String?                       @db.VarChar(500)
   staffNote          String?                       @db.VarChar(500)
   status             BreakfastOrderStatus          @default(SUBMITTED)

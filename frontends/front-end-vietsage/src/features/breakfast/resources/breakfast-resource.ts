@@ -164,6 +164,27 @@ export const hotelBreakfastResource = createResource<HotelBreakfastScope>()({
         breakfastRepository.staffUpsertOrder(scope.hotelId, variables),
       invalidates: [{ type: "query", operation: "schedule" }],
     }),
+    updateOrderStatusBatch: defineMutation({
+      mutationFn: async ({
+        scope,
+        variables,
+      }: ResourceMutationContext<
+        HotelBreakfastScope,
+        Array<{ orderId: string; data: UpdateBreakfastOrderStatusInput }>
+      >) => {
+        const results: Array<{ orderId: string; error: unknown | null }> = [];
+        for (const { orderId, data } of variables) {
+          try {
+            await breakfastRepository.updateOrderStatus(scope.hotelId, orderId, data);
+            results.push({ orderId, error: null });
+          } catch (error) {
+            results.push({ orderId, error });
+          }
+        }
+        return results;
+      },
+      invalidates: [{ type: "query", operation: "schedule" }],
+    }),
     updateOrderStatus: defineMutation({
       mutationFn: ({
         scope,
@@ -223,10 +244,14 @@ export const guestBreakfastResource = createResource<GuestBreakfastScope>()({
       mutationFn: ({
         scope,
         variables,
-      }: ResourceMutationContext<GuestBreakfastScope, { orderId: string; reason?: string }>) =>
+      }: ResourceMutationContext<
+        GuestBreakfastScope,
+        { orderId: string; expectedUpdatedAt: string; reason?: string }
+      >) =>
         breakfastRepository.guestCancelOrder(
           scope.sessionToken,
           variables.orderId,
+          variables.expectedUpdatedAt,
           variables.reason,
           scope.locale,
         ),

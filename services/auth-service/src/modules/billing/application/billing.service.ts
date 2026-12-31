@@ -41,6 +41,11 @@ import {
   NOOP_GUEST_REQUEST_EVENT_PUBLISHER,
   type GuestRequestEventPublisher,
 } from "../../../shared/events";
+import {
+  breakfastCheckoutNotice,
+  firstOpenBreakfast,
+  reconcileBreakfastCheckout,
+} from "../../breakfast/breakfast-public";
 import { CodesService } from "../../codes/codes-public";
 import { HotelAccessService } from "../../property/property-public";
 import { activeGuestRequestStatuses } from "../../guest-operations/guest-operations-public";
@@ -1121,6 +1126,7 @@ export class BillingService {
       ),
       requiresRecalculation,
       hasDuplicateOpenFolios: false,
+      breakfastCheckout: breakfastCheckoutNotice(result.folio.stay?.breakfastOrders?.[0]),
       activeServiceRequests: activeServiceRequests.map((request) => ({
         id: request.id,
         name: request.serviceItem?.name ?? request.title ?? "Dịch vụ",
@@ -1194,41 +1200,8 @@ export class BillingService {
     });
     await this.validateFolioForCheckout(hotelId, folioId);
 
-    const existingBeforeValidation = await this.prisma.invoice.findFirst({
-      where: { hotelId, folioId },
-    });
-    if (existingBeforeValidation && options?.expectedBalanceAmount === undefined) {
-      if (effectiveAdjustments && effectiveAdjustments.length > 0) {
-        const existingItems = await this.prisma.folioItem.findMany({
-          where: { hotelId, folioId, voidedAt: null },
-        });
-        this.assertAdjustmentsMatchExisting(effectiveAdjustments, existingItems);
-      }
-      await this.prisma.folio.updateMany({
-        where: { id: folioId, hotelId, status: FolioStatus.OPEN },
-        data: { status: FolioStatus.CHECKOUT_PENDING, checkoutStartedAt: new Date() },
-      });
-      if (this.prisma.guestStay?.updateMany) {
-        await this.prisma.guestStay.updateMany({
-          where: {
-            id: existingBeforeValidation.stayId,
-            hotelId,
-            status: { in: [GuestStayStatus.ACTIVE, GuestStayStatus.CHECKED_IN] },
-          },
-          data: { status: GuestStayStatus.CHECKOUT_PENDING },
-        });
-      }
-      this.logger?.warn?.({
-        event: "CHECKOUT_ISSUE_INVOICE_REUSED_EXISTING_BEFORE_VALIDATION",
-        hotelId,
-        folioId,
-        invoiceId: existingBeforeValidation.id,
-        invoiceStatus: existingBeforeValidation.status,
-        timestamp: new Date().toISOString(),
-      });
-      return existingBeforeValidation;
-    }
-
+    // Reuse and issuance must run the same breakfast checks under the folio lock.
+    let reusedInvoice = false;
     const createdHousekeepingTasks: HousekeepingTaskPayload[] = [];
     const issuedInvoice = await this.prisma.$transaction(
       async (tx) => {
@@ -1243,7 +1216,7 @@ export class BillingService {
           include: {
             hotel: { select: { id: true, name: true } },
             room: true,
-            stay: true,
+            stay: { include: { breakfastOrders: firstOpenBreakfast(hotelId) } },
           },
         });
 
@@ -1322,8 +1295,18 @@ export class BillingService {
           }
         }
 
+        const { breakfastOrders, ...staySnapshot } = folio.stay ?? { breakfastOrders: [] };
+        if (folio.status === FolioStatus.OPEN || folio.status === FolioStatus.CHECKOUT_PENDING) {
+          await reconcileBreakfastCheckout(
+            tx,
+            { hotelId, stayId: folio.stayId, actorUserId },
+            breakfastOrders?.[0],
+          );
+        }
+
         const existingInvoice = await tx.invoice.findFirst({ where: { hotelId, folioId } });
         if (existingInvoice) {
+          reusedInvoice = true;
           if (
             options?.expectedBalanceAmount !== undefined &&
             !new Prisma.Decimal(existingInvoice.balanceAmount).equals(options.expectedBalanceAmount)
@@ -1466,7 +1449,7 @@ export class BillingService {
         const snapshot = {
           issuedAt: issueNow.toISOString(),
           hotel: folio.hotel,
-          stay: folio.stay,
+          stay: staySnapshot,
           room: folio.room,
           folio: {
             id: folio.id,
@@ -1555,7 +1538,7 @@ export class BillingService {
     );
 
     this.emitCheckoutHousekeepingTasks(createdHousekeepingTasks);
-    if (issuedInvoice.status === InvoiceStatus.PAID) {
+    if (!reusedInvoice && issuedInvoice.status === InvoiceStatus.PAID) {
       await this.syncCheckoutAvailability(hotelId, issuedInvoice.stayId);
       await this.emitRoomStatusUpdatedAfterCheckout(
         hotelId,
@@ -2939,8 +2922,12 @@ export class BillingService {
 
     const hotel = await tx.hotel.findUniqueOrThrow({
       where: { id: input.hotelId },
-      select: { tenantId: true },
+      select: {
+        tenantId: true,
+        breakfastOrders: firstOpenBreakfast(input.hotelId, input.stayId),
+      },
     });
+    await reconcileBreakfastCheckout(tx, input, hotel.breakfastOrders?.[0]);
     await tx.domainEvent.create({
       data: {
         eventType: "GUEST_CHECKED_OUT",

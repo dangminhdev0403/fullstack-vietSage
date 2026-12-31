@@ -35,13 +35,13 @@ export function KbttAutoSubmitSwitch({ hotelId, canManage, isConnected }: {
         aria-busy={updating || enabled.isPending}
         disabled={!canManage || updating || unavailable}
         onClick={() => void toggle()}
-        className={`inline-flex min-h-11 items-center gap-3 rounded-xl border px-4 py-2 shadow-xs transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9F1239]/30 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap ${
+        className={`inline-flex min-h-11 items-center gap-3 rounded-xl border px-4 py-2 shadow-xs transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E4573D]/30 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap ${
           isEnabled
             ? "border-[#003B2A]/30 bg-white hover:bg-slate-50 hover:border-[#003B2A]/45"
-            : "border-[#9F1239]/30 bg-[#FFF5F7]/85 hover:bg-[#FFF0F3] hover:border-[#9F1239]/45"
+            : "border-[#E4573D]/30 bg-[#FFF5F7]/85 hover:bg-[#FFF0F3] hover:border-[#E4573D]/45"
         }`}
       >
-        <span id={labelId} className="text-lg sm:text-[19px] leading-none font-extrabold tracking-tight text-[#9F1239]">
+        <span id={labelId} className="text-lg sm:text-[19px] leading-none font-extrabold tracking-tight text-[#E4573D]">
           Tự động gửi BCA
         </span>
         <span

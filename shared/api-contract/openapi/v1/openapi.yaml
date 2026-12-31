@@ -504,6 +504,7 @@ paths:
                                   - frontdesk.hn2n_cccd_scanner
                                   - frontdesk.camera_integration
                                   - hotel.channel_manager
+                                  - hotel.breakfast_ordering
                           required:
                             - id
                             - tenantId
@@ -4866,6 +4867,7 @@ paths:
                             - frontdesk.hn2n_cccd_scanner
                             - frontdesk.camera_integration
                             - hotel.channel_manager
+                            - hotel.breakfast_ordering
                           example: guest.ai_floating_chat
                         label:
                           type: string
@@ -4946,6 +4948,7 @@ paths:
                           - frontdesk.hn2n_cccd_scanner
                           - frontdesk.camera_integration
                           - hotel.channel_manager
+                          - hotel.breakfast_ordering
                         example: guest.ai_floating_chat
                       label:
                         type: string
@@ -5168,6 +5171,11 @@ paths:
               - EXPIRED
             type: string
         - name: roomTypeId
+          required: false
+          in: query
+          schema:
+            type: string
+        - name: businessEndDate
           required: false
           in: query
           schema:
@@ -6531,7 +6539,7 @@ paths:
         - name: serviceCategoryId
           required: false
           in: query
-          description: Lọc theo nhóm dịch vụ đang kích hoạt của khách sạn
+          description: Lọc theo nhóm dịch vụ hoặc cột Ăn sáng (system:breakfast)
           schema:
             type: string
         - name: category
@@ -6808,6 +6816,42 @@ paths:
                                     type: string
                                     format: date
                                   serviceCategoryRevenues: *a23
+                                  breakfastDetails:
+                                    type: array
+                                    items:
+                                      type: object
+                                      required:
+                                        - description
+                                        - amount
+                                        - occurredAt
+                                        - serviceDate
+                                        - servingSlot
+                                        - deliveryMode
+                                        - includedPortions
+                                        - isPrepaid
+                                      properties:
+                                        description:
+                                          type: string
+                                        amount:
+                                          type: number
+                                        occurredAt:
+                                          type: string
+                                          format: date-time
+                                        serviceDate:
+                                          type: string
+                                          format: date
+                                          nullable: true
+                                        servingSlot:
+                                          type: string
+                                          nullable: true
+                                        deliveryMode:
+                                          type: string
+                                          nullable: true
+                                        includedPortions:
+                                          type: integer
+                                          minimum: 0
+                                        isPrepaid:
+                                          type: boolean
                                   roomRevenue: *a14
                                   channelRevenue: *a15
                                   minibarRevenue: *a16
@@ -10799,7 +10843,8 @@ paths:
             type: string
       responses:
         "200":
-          description: Tổng quan hóa đơn lưu trú
+          description: Tổng quan hóa đơn lưu trú. breakfastCheckout cho biết ngày, ca sớm
+            nhất còn mở và yêu cầu đối soát trước khi trả phòng.
       tags: *a48
   /hotels/{hotelId}/folios/{folioId}/checkout/issue-invoice:
     post:
@@ -12131,6 +12176,19 @@ paths:
   /api/v1/channel-manager/hotels/{hotelId}/channex/mappings:
     get:
       operationId: ChannelManagerController_getChannexMappings
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      tags: *a54
+  /api/v1/channel-manager/hotels/{hotelId}/channex/providers:
+    get:
+      operationId: ChannelManagerController_getChannexOtaProviders
       parameters:
         - name: hotelId
           required: true
@@ -19309,6 +19367,485 @@ paths:
         "200":
           description: Đã đánh dấu thông báo đã đọc
       tags: *a90
+  /hotels/{hotelId}/breakfast/config:
+    get:
+      operationId: HotelBreakfastController_getConfig
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cấu hình bữa sáng khách sạn
+      tags: &a91
+        - hotel-breakfast
+    put:
+      operationId: HotelBreakfastController_updateConfig
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                isActive:
+                  type: boolean
+                serviceStartTime:
+                  type: string
+                  pattern: ^([01]\d|2[0-3]):[0-5]\d$
+                serviceEndTime:
+                  type: string
+                  pattern: ^([01]\d|2[0-3]):[0-5]\d$
+                timeSlots:
+                  minItems: 1
+                  maxItems: 12
+                  type: array
+                  items:
+                    type: string
+                    pattern: ^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$
+                preparationMinutes:
+                  default: 30
+                  type: integer
+                  minimum: 0
+                  maximum: 240
+                includePerGuest:
+                  default: false
+                  type: boolean
+                includedValue:
+                  default: 0
+                  type: integer
+                  minimum: 0
+                  maximum: 100000000
+                cutoffMode:
+                  type: string
+                  enum:
+                    - PREVIOUS_DAY
+                    - SAME_DAY
+                cutoffTime:
+                  type: string
+                  pattern: ^([01]\d|2[0-3]):[0-5]\d$
+                allowRestaurantDineIn:
+                  type: boolean
+                allowRoomDelivery:
+                  type: boolean
+                defaultNotice:
+                  nullable: true
+                  type: string
+                  maxLength: 500
+              required:
+                - isActive
+                - serviceStartTime
+                - serviceEndTime
+                - timeSlots
+                - cutoffMode
+                - cutoffTime
+                - allowRestaurantDineIn
+                - allowRoomDelivery
+      responses:
+        "200":
+          description: ""
+      tags: *a91
+  /hotels/{hotelId}/breakfast/menu:
+    get:
+      operationId: HotelBreakfastController_listMenu
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      tags: *a91
+    post:
+      operationId: HotelBreakfastController_createMenuItem
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
+          description: ""
+      tags: *a91
+  /hotels/{hotelId}/breakfast/media:
+    post:
+      operationId: HotelBreakfastController_uploadMenuMedia
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
+          description: ""
+      tags: *a91
+  /hotels/{hotelId}/breakfast/google-sheets/preview:
+    post:
+      operationId: HotelBreakfastController_previewGoogleSheets
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
+          description: ""
+      tags: *a91
+  /hotels/{hotelId}/breakfast/google-sheets/commit:
+    post:
+      operationId: HotelBreakfastController_commitGoogleSheets
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
+          description: ""
+      tags: *a91
+  /hotels/{hotelId}/breakfast/menu/{itemId}:
+    patch:
+      operationId: HotelBreakfastController_updateMenuItem
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: itemId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      tags: *a91
+    delete:
+      operationId: HotelBreakfastController_deleteMenuItem
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: itemId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      tags: *a91
+  /hotels/{hotelId}/breakfast/menu/{itemId}/availability:
+    patch:
+      operationId: HotelBreakfastController_toggleMenuItemAvailability
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: itemId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      tags: *a91
+  /hotels/{hotelId}/breakfast/schedule:
+    get:
+      operationId: HotelBreakfastController_getSchedule
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      tags: *a91
+  /hotels/{hotelId}/breakfast/orders:
+    put:
+      operationId: HotelBreakfastController_upsertOrder
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expectedUpdatedAt:
+                  nullable: true
+                  type: string
+                  format: date-time
+                  pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z))$
+                expectedTotalAmount:
+                  type: number
+                  minimum: 0
+                  maximum: 9999999999.99
+                overrideReason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                confirm:
+                  type: boolean
+                stayId:
+                  type: string
+                  minLength: 1
+                serviceDate:
+                  type: string
+                  format: date
+                  pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$
+                servingSlot:
+                  type: string
+                  minLength: 1
+                  maxLength: 32
+                deliveryMode:
+                  type: string
+                  enum:
+                    - RESTAURANT
+                    - ROOM_DELIVERY
+                guestNote:
+                  nullable: true
+                  type: string
+                  maxLength: 500
+                staffNote:
+                  nullable: true
+                  type: string
+                  maxLength: 500
+                items:
+                  minItems: 1
+                  maxItems: 30
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      menuItemId:
+                        type: string
+                        minLength: 1
+                      quantity:
+                        type: integer
+                        minimum: 1
+                        maximum: 50
+                      itemNote:
+                        nullable: true
+                        type: string
+                        maxLength: 300
+                    required:
+                      - menuItemId
+                      - quantity
+              required:
+                - expectedUpdatedAt
+                - expectedTotalAmount
+                - stayId
+                - serviceDate
+                - servingSlot
+                - deliveryMode
+                - items
+      responses:
+        "200":
+          description: ""
+      tags: *a91
+  /hotels/{hotelId}/breakfast/orders/{orderId}/status:
+    patch:
+      operationId: HotelBreakfastController_updateOrderStatus
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: orderId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expectedUpdatedAt:
+                  type: string
+                  format: date-time
+                  pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z))$
+                status:
+                  type: string
+                  enum:
+                    - CONFIRMED
+                    - SERVED
+                    - CANCELLED
+                    - NO_SHOW
+                staffNote:
+                  nullable: true
+                  type: string
+                  maxLength: 500
+                cancelReason:
+                  nullable: true
+                  type: string
+                  maxLength: 500
+              required:
+                - expectedUpdatedAt
+                - status
+      responses:
+        "200":
+          description: ""
+      tags: *a91
+  /guest/breakfast/menu:
+    get:
+      operationId: GuestBreakfastController_getMenu
+      parameters: []
+      responses:
+        "200":
+          description: Lịch đặt theo giờ khách sạn, thời hạn từng ca, suất bao gồm và
+            phiếu đặt hiện tại
+      tags: &a92
+        - guest-breakfast
+  /guest/breakfast/orders:
+    put:
+      operationId: GuestBreakfastController_upsertOrder
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expectedUpdatedAt:
+                  nullable: true
+                  type: string
+                  format: date-time
+                  pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z))$
+                expectedTotalAmount:
+                  type: number
+                  minimum: 0
+                  maximum: 9999999999.99
+                serviceDate:
+                  type: string
+                  format: date
+                  pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$
+                servingSlot:
+                  type: string
+                  minLength: 1
+                  maxLength: 32
+                deliveryMode:
+                  type: string
+                  enum:
+                    - RESTAURANT
+                    - ROOM_DELIVERY
+                guestNote:
+                  nullable: true
+                  type: string
+                  maxLength: 500
+                items:
+                  minItems: 1
+                  maxItems: 30
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      menuItemId:
+                        type: string
+                        minLength: 1
+                      quantity:
+                        type: integer
+                        minimum: 1
+                        maximum: 50
+                      itemNote:
+                        nullable: true
+                        type: string
+                        maxLength: 300
+                    required:
+                      - menuItemId
+                      - quantity
+              required:
+                - expectedUpdatedAt
+                - expectedTotalAmount
+                - serviceDate
+                - servingSlot
+                - deliveryMode
+                - items
+      responses:
+        "200":
+          description: Đặt hoặc cập nhật thực đơn ăn sáng cho ngày đã chọn
+      tags: *a92
+  /guest/breakfast/orders/{orderId}/cancel:
+    patch:
+      operationId: GuestBreakfastController_cancelOrder
+      parameters:
+        - name: orderId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expectedUpdatedAt:
+                  type: string
+                  format: date-time
+                  pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z))$
+                reason:
+                  nullable: true
+                  type: string
+                  maxLength: 500
+              required:
+                - expectedUpdatedAt
+      responses:
+        "200":
+          description: Rút đơn chờ xác nhận trước giờ chốt của ca
+      tags: *a92
+  /breakfast/media/{hotelId}/{filename}:
+    get:
+      operationId: BreakfastMediaController_getBreakfastMedia
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: filename
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      tags:
+        - breakfast-media
 info:
   title: VietSage Auth Service API
   description: HTTP API contract for auth, rbac, and hotel-users modules

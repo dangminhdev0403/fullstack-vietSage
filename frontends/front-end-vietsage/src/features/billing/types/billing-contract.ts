@@ -49,6 +49,11 @@ export type FolioSummary = {
   requiresRecalculation?: boolean;
   isOverdue?: boolean;
   hasDuplicateOpenFolios?: boolean;
+  breakfastCheckout?: {
+    serviceDate: string;
+    servingSlot: string;
+    requiresResolution: boolean;
+  } | null;
   activeServiceRequests?: Array<{ id: string; name: string; roomNumber: string | null; status: string; quantity: number; unitPrice: MoneyValue }>;
   estimatedRoomCharge?: {
     nights: number;

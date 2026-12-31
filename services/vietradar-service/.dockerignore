@@ -9,3 +9,4 @@
 scripts/*
 !scripts/overture*.py
 !scripts/check-bots.mjs
+!scripts/workbook.py

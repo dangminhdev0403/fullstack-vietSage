@@ -8,6 +8,7 @@ import { hotelMessagesResource } from "../resources/hotel-messages-resource";
 import { localPartnersResource } from "@/features/local-partners/resources/local-partners-resource";
 import { channelManagerResource } from "@/features/channel-manager/api/channel-manager.resource";
 import { housekeepingResource } from "@/features/housekeeping/resources/housekeeping-resource";
+import { folioListResource } from "@/features/billing/resources/folio-list-resource";
 
 const RESOURCE_KEY_PREFIXES = [
   ["rooms"],
@@ -132,6 +133,7 @@ export async function invalidateHotelRealtimeQueries(
   const cmOwnerBound = channelManagerResource.bind({ hotelId, roleScope: "owner" });
 
   await Promise.allSettled([
+    folioListResource.bind({ hotelId }).invalidate(queryClient),
     roomTypesBound.invalidate(queryClient),
     localPartnersBound.queries.marketplaceOrders.invalidateAll(queryClient),
     messagesBound.invalidate(queryClient),

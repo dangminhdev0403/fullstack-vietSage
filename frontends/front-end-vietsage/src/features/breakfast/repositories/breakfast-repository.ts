@@ -6,11 +6,12 @@ import type {
   BreakfastGoogleSheetPreviewResponse,
   BreakfastMenuItem,
   BreakfastMenuListResponse,
-  BreakfastOrder,
+  BreakfastMutationResult,
   BreakfastScheduleQuery,
   BreakfastScheduleResponse,
   CreateBreakfastMenuItemInput,
   GuestBreakfastMenuResponse,
+  GuestBreakfastOrderSummary,
   GuestUpsertBreakfastOrderInput,
   StaffUpsertBreakfastOrderInput,
   UpdateBreakfastConfigInput,
@@ -38,10 +39,7 @@ export const breakfastRepository = {
     return payload.data;
   },
 
-  async updateConfig(
-    hotelId: string,
-    body: UpdateBreakfastConfigInput,
-  ): Promise<BreakfastConfig> {
+  async updateConfig(hotelId: string, body: UpdateBreakfastConfigInput): Promise<BreakfastConfig> {
     const payload = await requestInternalApiEnvelope<BreakfastConfig, UpdateBreakfastConfigInput>(
       `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/breakfast/config`,
       { method: "PUT", body },
@@ -76,10 +74,7 @@ export const breakfastRepository = {
     return payload.data;
   },
 
-  async uploadMenuMedia(
-    hotelId: string,
-    file: File,
-  ): Promise<{ url: string; filename: string }> {
+  async uploadMenuMedia(hotelId: string, file: File): Promise<{ url: string; filename: string }> {
     const formData = new FormData();
     formData.append("file", file);
     const response = await fetch(
@@ -157,10 +152,7 @@ export const breakfastRepository = {
     return payload.data;
   },
 
-  async deleteMenuItem(
-    hotelId: string,
-    itemId: string,
-  ): Promise<{ deleted: boolean; id: string }> {
+  async deleteMenuItem(hotelId: string, itemId: string): Promise<{ deleted: boolean; id: string }> {
     const payload = await requestInternalApiEnvelope<{ deleted: boolean; id: string }>(
       `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/breakfast/menu/${encodeURIComponent(itemId)}`,
       { method: "DELETE" },
@@ -190,9 +182,9 @@ export const breakfastRepository = {
   async staffUpsertOrder(
     hotelId: string,
     body: StaffUpsertBreakfastOrderInput,
-  ): Promise<BreakfastOrder> {
+  ): Promise<BreakfastMutationResult> {
     const payload = await requestInternalApiEnvelope<
-      BreakfastOrder,
+      BreakfastMutationResult,
       StaffUpsertBreakfastOrderInput
     >(`/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/breakfast/orders`, {
       method: "PUT",
@@ -205,9 +197,9 @@ export const breakfastRepository = {
     hotelId: string,
     orderId: string,
     body: UpdateBreakfastOrderStatusInput,
-  ): Promise<BreakfastOrder> {
+  ): Promise<BreakfastMutationResult> {
     const payload = await requestInternalApiEnvelope<
-      BreakfastOrder,
+      BreakfastMutationResult,
       UpdateBreakfastOrderStatusInput
     >(
       `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/breakfast/orders/${encodeURIComponent(orderId)}/status`,
@@ -242,9 +234,9 @@ export const breakfastRepository = {
     sessionToken: string,
     body: GuestUpsertBreakfastOrderInput,
     locale?: string,
-  ): Promise<BreakfastOrder> {
+  ): Promise<GuestBreakfastOrderSummary> {
     const payload = await requestInternalApiEnvelope<
-      BreakfastOrder,
+      GuestBreakfastOrderSummary,
       GuestUpsertBreakfastOrderInput
     >("/api/guest/breakfast/orders", {
       method: "PUT",
@@ -260,15 +252,16 @@ export const breakfastRepository = {
   async guestCancelOrder(
     sessionToken: string,
     orderId: string,
+    expectedUpdatedAt: string,
     reason?: string,
     locale?: string,
   ): Promise<{ id: string; serviceDate: string; status: string }> {
     const payload = await requestInternalApiEnvelope<
       { id: string; serviceDate: string; status: string },
-      { reason?: string }
+      { expectedUpdatedAt: string; reason?: string }
     >(`/api/guest/breakfast/orders/${encodeURIComponent(orderId)}/cancel`, {
       method: "PATCH",
-      body: { reason },
+      body: { expectedUpdatedAt, reason },
       headers: {
         Authorization: `Bearer ${sessionToken}`,
         ...(locale ? { "x-lang": locale } : {}),

@@ -15,6 +15,7 @@ import { type DetailTab, RbacRoleDetailHeader } from "./rbac-role-detail-header"
 import { RbacPermissionGroups } from "./rbac-capability-groups";
 import {
   classifyPermissionModule,
+  getBusinessPermissionDescription,
   PERMISSION_MODULES,
   type PermissionModuleId,
 } from "./permission-modules";
@@ -500,16 +501,20 @@ export function RolePermissionsBrowser({
     const q = modalState.permissionFilterQuery.trim().toLowerCase();
     if (!q) return modalState.baseRolePermissions;
     return modalState.baseRolePermissions.filter((p) =>
-      p.description.toLowerCase().includes(q),
+      getBusinessPermissionDescription(p.description).toLowerCase().includes(q),
     );
   }, [modalState.baseRolePermissions, modalState.permissionFilterQuery]);
 
   const modalGroupedPermissions = useMemo(() => {
     const map = new Map<PermissionModuleId, RolePermissionsBrowserPermission[]>();
     for (const p of modalFilteredPermissions) {
-      const modId = classifyPermissionModule(p);
+      const businessPermission = {
+        ...p,
+        description: getBusinessPermissionDescription(p.description),
+      };
+      const modId = classifyPermissionModule(businessPermission);
       if (!map.has(modId)) map.set(modId, []);
-      map.get(modId)!.push(p);
+      map.get(modId)!.push(businessPermission);
     }
     return Array.from(map.entries()).map(([modId, items]) => ({
       config: PERMISSION_MODULES[modId] ?? PERMISSION_MODULES.OTHER,

@@ -1,7 +1,11 @@
 import { BadRequestException } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import { Prisma, type FolioItem } from "@prisma/client";
 import { toYmd } from "../../../common/time/vietnam-temporal";
-import type { RevenueBookEntry, RevenueBookTotals } from "./hotel-revenue-book.types";
+import type {
+  RevenueBookBreakfastDetail,
+  RevenueBookEntry,
+  RevenueBookTotals,
+} from "./hotel-revenue-book.types";
 import type {
   RevenueBookCategory,
   RevenueBookCategoryFilter,
@@ -12,7 +16,26 @@ import type {
 
 const STANDARD_PAYMENT_METHODS = new Set(["CASH", "BANK_TRANSFER"]);
 
-export type RevenueBookBucket = RevenueBookCategory | "CHANNEL";
+// Reserved report column. Never infer breakfast revenue from a localized catalog name.
+export const BREAKFAST_REVENUE_CATEGORY = {
+  id: "system:breakfast",
+  name: "Ăn sáng",
+  sortOrder: 0,
+} as const;
+
+export function isBreakfastCharge(item: Pick<FolioItem, "sourceType" | "billingSourceSnapshot">) {
+  if (item.sourceType === "BREAKFAST_ORDER") return true;
+  const snapshot = item.billingSourceSnapshot;
+  return (
+    item.sourceType === "ROOM" &&
+    snapshot !== null &&
+    typeof snapshot === "object" &&
+    !Array.isArray(snapshot) &&
+    snapshot.breakfastEntitlement === true
+  );
+}
+
+export type RevenueBookBucket = RevenueBookCategory | "CHANNEL" | "BREAKFAST";
 
 export interface RevenueBookFilters {
   category?: RevenueBookCategoryFilter;
@@ -26,6 +49,7 @@ export type MoneyEvent = {
   date: Date;
   amount: Prisma.Decimal | number;
   category?: RevenueBookBucket;
+  breakfast?: Omit<RevenueBookBreakfastDetail, "amount" | "occurredAt">;
   serviceCategoryId?: string | null;
   id?: string;
   method?: string;
@@ -131,6 +155,8 @@ export function projectBookAccount(
     {
       ROOM: Prisma.Decimal;
       CHANNEL: Prisma.Decimal;
+      BREAKFAST: Prisma.Decimal;
+      breakfastDetails: RevenueBookBreakfastDetail[];
       MINIBAR: Prisma.Decimal;
       LAUNDRY: Prisma.Decimal;
       OTHER: Prisma.Decimal;
@@ -145,6 +171,8 @@ export function projectBookAccount(
     const line = lines.get(key) ?? {
       ROOM: decimal(0),
       CHANNEL: decimal(0),
+      BREAKFAST: decimal(0),
+      breakfastDetails: new Array<RevenueBookBreakfastDetail>(),
       MINIBAR: decimal(0),
       LAUNDRY: decimal(0),
       OTHER: decimal(0),
@@ -153,15 +181,24 @@ export function projectBookAccount(
     };
     const category = charge.category ?? "OTHER";
     line[category] = line[category].add(charge.amount);
+    if (charge.breakfast) {
+      line.breakfastDetails.push({
+        ...charge.breakfast,
+        amount: decimal(charge.amount).toNumber(),
+        occurredAt: charge.date.toISOString(),
+      });
+    }
     if (category !== "ROOM" && category !== "CHANNEL") {
-      if (charge.serviceCategoryId) {
+      const serviceCategoryId =
+        category === "BREAKFAST" ? BREAKFAST_REVENUE_CATEGORY.id : charge.serviceCategoryId;
+      if (serviceCategoryId) {
         line.byServiceCategory.set(
-          charge.serviceCategoryId,
-          (line.byServiceCategory.get(charge.serviceCategoryId) ?? decimal(0)).add(charge.amount),
+          serviceCategoryId,
+          (line.byServiceCategory.get(serviceCategoryId) ?? decimal(0)).add(charge.amount),
         );
         entryServiceCategories.set(
-          charge.serviceCategoryId,
-          (entryServiceCategories.get(charge.serviceCategoryId) ?? decimal(0)).add(charge.amount),
+          serviceCategoryId,
+          (entryServiceCategories.get(serviceCategoryId) ?? decimal(0)).add(charge.amount),
         );
       } else {
         line.otherService = line.otherService.add(charge.amount);
@@ -227,8 +264,10 @@ export function projectBookAccount(
         laundryRevenue: line.LAUNDRY.toNumber(),
         otherRevenue: line.OTHER.toNumber(),
         serviceCategoryRevenues: mapToNumbers(line.byServiceCategory),
+        ...(line.breakfastDetails.length ? { breakfastDetails: line.breakfastDetails } : {}),
         otherServiceRevenue: line.otherService.toNumber(),
         revenueTotal: line.ROOM.add(line.CHANNEL)
+          .add(line.BREAKFAST)
           .add(line.MINIBAR)
           .add(line.LAUNDRY)
           .add(line.OTHER)
@@ -259,7 +298,17 @@ export function filterRevenueBookEntries(
       return false;
     }
     if (filters.serviceCategoryId) {
-      if ((entry.serviceCategoryRevenues[filters.serviceCategoryId] ?? 0) === 0) return false;
+      const id = filters.serviceCategoryId;
+      if (
+        !entry.serviceCategoryRevenues[id] &&
+        !entry.revenueLines.some(
+          (line) =>
+            line.serviceCategoryRevenues[id] ||
+            (id === BREAKFAST_REVENUE_CATEGORY.id && line.breakfastDetails?.length),
+        )
+      ) {
+        return false;
+      }
     }
     if (filters.category) {
       const matchesCategory =

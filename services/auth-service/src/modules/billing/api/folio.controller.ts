@@ -89,7 +89,10 @@ export class FolioController {
   @ApiDescript("Xem tổng quan hóa đơn lưu trú")
   @ApiParam({ name: "hotelId", type: String })
   @ApiParam({ name: "folioId", type: String })
-  @ApiOkResponse({ description: "Tổng quan hóa đơn lưu trú" })
+  @ApiOkResponse({
+    description:
+      "Tổng quan hóa đơn lưu trú. breakfastCheckout cho biết ngày, ca sớm nhất còn mở và yêu cầu đối soát trước khi trả phòng.",
+  })
   @Get(":hotelId/folios/:folioId/summary")
   async getFolioSummary(
     @Req() request: RequestWithUser,

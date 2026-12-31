@@ -26,29 +26,27 @@ export const BREAKFAST_DELIVERY_LABELS: Record<BreakfastDeliveryMode, string> = 
 };
 
 export const BREAKFAST_STATUS_LABELS: Record<BreakfastOrderStatus | "UNORDERED", string> = {
-  SUBMITTED: "Chờ duyệt",
+  SUBMITTED: "Chờ xác nhận",
   CONFIRMED: "Đã duyệt",
-  PREPARING: "Đang chuẩn bị",
-  SERVED: "Đã phục vụ",
-  CANCELLED: "Đã hủy",
-  NO_SHOW: "Không dùng bữa",
+  SERVED: "Hoàn tất",
+  CANCELLED: "Từ chối",
+  NO_SHOW: "Thất bại",
   UNORDERED: "Chưa đặt",
 };
 
 export const BREAKFAST_STATUS_TONES: Record<BreakfastOrderStatus | "UNORDERED", string> = {
-  SUBMITTED: "border-slate-200 bg-slate-100 text-slate-700",
+  SUBMITTED: "border-amber-200 bg-amber-50 text-amber-900",
   CONFIRMED: "border-sky-200 bg-sky-50 text-sky-700",
-  PREPARING: "border-amber-200 bg-amber-50 text-amber-800",
   SERVED: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  CANCELLED: "border-slate-200 bg-slate-100 text-slate-500",
+  CANCELLED: "border-rose-200 bg-rose-50 text-rose-800",
   NO_SHOW: "border-rose-200 bg-rose-50 text-rose-700",
-  UNORDERED: "border-rose-200 bg-rose-50 text-rose-700",
+  UNORDERED: "border-slate-200 bg-slate-100 text-slate-700",
 };
 
 export function formatBreakfastPrice(
   amount: number,
   currency = "VND",
-  freeLabel = "Kèm phòng (0đ)",
+  freeLabel = "0đ",
 ): string {
   if (!Number.isFinite(amount) || amount <= 0) {
     return freeLabel;

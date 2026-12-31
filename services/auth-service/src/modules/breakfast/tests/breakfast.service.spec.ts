@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import {
   BreakfastCutoffMode,
   BreakfastDeliveryMode,
@@ -11,11 +11,20 @@ import {
 import { HOTEL_BREAKFAST_ORDERING } from "../../../common/config/hotel-features.registry";
 import { BreakfastService } from "../application/breakfast.service";
 import {
+  breakfastAllowance,
+  breakfastCredit,
+  slotLock,
   assertBreakfastOrderStatusTransition,
   computeEligibleBreakfastDates,
   isBeforeBreakfastCutoff,
   normalizeBreakfastConfig,
 } from "../domain/breakfast-policy";
+
+import {
+  guestBreakfastMenuQuerySchema,
+  updateBreakfastConfigSchema,
+  updateBreakfastOrderStatusSchema,
+} from "../domain/schemas/breakfast.schema";
 
 function createMocks() {
   const breakfastRepository = {
@@ -36,8 +45,6 @@ function createMocks() {
     listScheduleForDate: jest.fn().mockResolvedValue({ orders: [], activeStays: [] }),
     findActiveStayInHotel: jest.fn(),
     listOrdersForStay: jest.fn().mockResolvedValue([]),
-    findOrderByIdInHotel: jest.fn(),
-    findOrderForStayById: jest.fn(),
     upsertOrderInTransaction: jest.fn(),
     updateOrderStatusInTransaction: jest.fn(),
     cancelOrderByGuest: jest.fn(),
@@ -91,6 +98,100 @@ describe("breakfast-policy", () => {
     expect(dates.every((d) => d.canOrder)).toBe(true);
   });
 
+  it("locks each slot exactly at the earlier deadline and keeps the promised deadline", () => {
+    const config = {
+      ...normalizeBreakfastConfig("h"),
+      cutoffMode: BreakfastCutoffMode.SAME_DAY,
+      cutoffTime: "09:00",
+    };
+    const day = "2026-12-30";
+    expect(slotLock(day, "06:30-07:30", config).toISOString()).toBe("2026-12-29T23:00:00.000Z");
+    const original = slotLock(day, "07:30-08:30", config);
+    expect(
+      slotLock(day, "07:30-08:30", { ...config, preparationMinutes: 0 }, undefined, original),
+    ).toEqual(original);
+    expect(slotLock(day, "09:30-10:30", { ...config, preparationMinutes: 0 }).toISOString()).toBe(
+      "2026-12-30T02:00:00.000Z",
+    );
+  });
+
+  it("excludes slots at and after the actual departure hour", () => {
+    const dates = computeEligibleBreakfastDates({
+      checkedInAt: null,
+      plannedCheckInAt: new Date("2026-12-29T14:00:00+07:00"),
+      plannedCheckOutAt: new Date("2026-12-30T07:30:00+07:00"),
+      now: new Date("2026-12-29T18:00:00+07:00"),
+      config: normalizeBreakfastConfig("h"),
+    });
+    expect(dates[0].slots).toEqual(["06:30-07:30"]);
+  });
+
+  it("reserves prepaid portions for the correct day and caps upgrades without discounting drinks", () => {
+    const stay = {
+      checkedInAt: null,
+      plannedCheckInAt: new Date("2026-12-29T14:00:00+07:00"),
+      plannedCheckOutAt: new Date("2026-12-31T12:00:00+07:00"),
+      _count: { occupants: 2 },
+      reservation: null,
+      folioItems: [
+        { quantity: 2, billingSourceSnapshot: { breakfastEntitlement: true } },
+        {
+          quantity: 1,
+          billingSourceSnapshot: { breakfastEntitlement: true, serviceDate: "2026-12-31" },
+        },
+      ],
+    };
+    const config = normalizeBreakfastConfig("h");
+    expect(breakfastAllowance(stay, "2026-12-30", config)).toBe(2);
+    expect(breakfastAllowance(stay, "2026-12-31", config)).toBe(1);
+    expect(
+      breakfastCredit(
+        [
+          {
+            categoryTypeSnapshot: "DRINK",
+            unitPriceSnapshot: new Prisma.Decimal(90000),
+            quantity: 1,
+          },
+          {
+            categoryTypeSnapshot: "MAIN",
+            unitPriceSnapshot: new Prisma.Decimal(80000),
+            quantity: 3,
+          },
+        ],
+        2,
+        60000,
+      ),
+    ).toEqual({ includedAmount: 120000, includedPortions: 2 });
+  });
+
+  it("requires a decision and reason, validates version, dates and non-overlapping slots", () => {
+    const expectedUpdatedAt = new Date().toISOString();
+    expect(
+      updateBreakfastOrderStatusSchema.safeParse({ status: "PREPARING", expectedUpdatedAt })
+        .success,
+    ).toBe(false);
+    expect(
+      updateBreakfastOrderStatusSchema.safeParse({ status: "NO_SHOW", expectedUpdatedAt }).success,
+    ).toBe(false);
+    expect(
+      updateBreakfastOrderStatusSchema.safeParse({
+        status: "CANCELLED",
+        expectedUpdatedAt,
+        cancelReason: "Hết món",
+      }).success,
+    ).toBe(true);
+    expect(updateBreakfastOrderStatusSchema.safeParse({ status: "SERVED" }).success).toBe(false);
+    expect(guestBreakfastMenuQuerySchema.safeParse({ serviceDate: "2026-02-30" }).success).toBe(
+      false,
+    );
+    expect(
+      updateBreakfastConfigSchema.safeParse({
+        ...normalizeBreakfastConfig("h"),
+        timeSlots: ["06:30-07:30", "07:00-08:00"],
+      }).success,
+    ).toBe(false);
+  });
+
   it("blocks invalid status transitions from terminal states", () => {
     expect(() =>
       assertBreakfastOrderStatusTransition(
@@ -103,7 +204,10 @@ describe("breakfast-policy", () => {
         BreakfastOrderStatus.SUBMITTED,
         BreakfastOrderStatus.SERVED,
       ),
-    ).not.toThrow();
+    ).toThrow(BadRequestException);
+    expect(() => assertBreakfastOrderStatusTransition("CONFIRMED", "SERVED")).not.toThrow();
+    expect(() => assertBreakfastOrderStatusTransition("CONFIRMED", "CANCELLED")).toThrow();
+    expect(() => assertBreakfastOrderStatusTransition("PREPARING", "NO_SHOW")).not.toThrow();
   });
 });
 
@@ -166,7 +270,7 @@ describe("BreakfastService", () => {
             guestPhone: "0901234567",
             reservationCode: "RES-201",
             status: "ACTIVE",
-            checkedInAt: new Date(),
+            checkedInAt: new Date("2026-12-29T14:00:00+07:00"),
             plannedCheckInAt: new Date(),
             plannedCheckOutAt: new Date("2026-12-31T12:00:00+07:00"),
             checkedOutAt: null,
@@ -218,7 +322,7 @@ describe("BreakfastService", () => {
             guestPhone: null,
             reservationCode: "RES-202",
             status: "ACTIVE",
-            checkedInAt: new Date(),
+            checkedInAt: new Date("2026-12-29T14:00:00+07:00"),
             plannedCheckInAt: new Date(),
             plannedCheckOutAt: new Date("2026-12-31T12:00:00+07:00"),
             checkedOutAt: null,
@@ -246,7 +350,7 @@ describe("BreakfastService", () => {
           guestDisplayName: "Nguyễn Minh Anh",
           guestPhone: "0901234567",
           reservationCode: "RES-201",
-          checkedInAt: new Date(),
+          checkedInAt: new Date("2026-12-29T14:00:00+07:00"),
           plannedCheckInAt: new Date(),
           plannedCheckOutAt: new Date("2026-12-31T12:00:00+07:00"),
           room: { id: "room-201", roomNumber: "201", floor: "2", type: "Deluxe" },
@@ -259,7 +363,7 @@ describe("BreakfastService", () => {
           guestDisplayName: "Lê Thị Hương",
           guestPhone: null,
           reservationCode: "RES-308",
-          checkedInAt: new Date(),
+          checkedInAt: new Date("2026-12-29T14:00:00+07:00"),
           plannedCheckInAt: new Date(),
           plannedCheckOutAt: new Date("2026-12-31T12:00:00+07:00"),
           room: { id: "room-308", roomNumber: "308", floor: "3", type: "Deluxe" },
@@ -287,6 +391,11 @@ describe("BreakfastService", () => {
     expect(schedule.unorderedStays[0]?.roomNumber).toBe("308");
     expect(schedule.summary.orderedRooms).toBe(1);
     expect(schedule.summary.unorderedRooms).toBe(1);
+    const otherSlot = await service.getHotelSchedule("user-1", "role-1", "hotel-1", {
+      serviceDate: "2026-12-30",
+      servingSlot: "08:30-09:30",
+    });
+    expect(otherSlot.kitchenPrepSummary).toEqual([]);
   });
 
   it("rejects guest order when past cutoff or room delivery is disabled", async () => {
@@ -321,27 +430,13 @@ describe("BreakfastService", () => {
     const ymd = tomorrow.toISOString().slice(0, 10);
     await expect(
       service.guestUpsertOrder(guestSession, {
+        expectedUpdatedAt: null,
+        expectedTotalAmount: 0,
         serviceDate: ymd,
         servingSlot: "07:30-08:30",
         deliveryMode: "ROOM_DELIVERY",
         items: [{ menuItemId: "item-1", quantity: 1 }],
       }),
     ).rejects.toThrow(BadRequestException);
-  });
-
-  it("rejects guest cancellation when order is already PREPARING", async () => {
-    const { service, breakfastRepository } = createMocks();
-    breakfastRepository.findOrderForStayById.mockResolvedValue({
-      id: "ord-1",
-      hotelId: "hotel-1",
-      stayId: "stay-1",
-      serviceDate: "2099-01-02",
-      status: BreakfastOrderStatus.PREPARING,
-      items: [],
-    });
-
-    await expect(
-      service.guestCancelOrder(guestSession, "ord-1", { reason: "Đổi ý" }),
-    ).rejects.toThrow(ConflictException);
   });
 });

@@ -1,5 +1,17 @@
 # VietRadar
 
+## Excel in the paired groups
+
+On Zalo mention @Bot Vietsage before each command. On Telegram use the slash command directly.
+
+- `/hoian` exports the latest available month. `/hoian t11` includes every monthly snapshot from November through the latest month in the latest release year. `/hoian t11-t11` selects only November.
+- `/all t11` combines all six markets. Replace `all` with `hanoi`, `hochiminh`, `danang`, `hoian`, `sapa` or `phuquoc`. Add `50p` to keep known room counts of at least 50.
+- `/moi` and `/hoian 2` still show screened leads in chat. Excel uses one filterable property table. It excludes confirmed duplicates after merging IDs, retains unclassified and uncertain records and omits internal sales fields.
+
+The bot pins release IDs at request time, rejects missing months and flags pilot samples. It keeps the latest row per Overture ID, filling missing contact fields and room counts from earlier selected snapshots. The date range applies to snapshots, independently of GERS first_seen.
+
+The service generates files inside the container and uploads directly using sendFile on Zalo and sendDocument on Telegram. Check the group before retrying any delivery in REVIEW. No public download endpoint or BigQuery job is required.
+
 Local server for the six VietSage sales markets. Requires the existing PostgreSQL instance. See [service operations and cutover](../../docs/market-growth/vietradar-service.md) and [ADR 005](../../docs/adr/ADR-005-vietradar-local.md).
 
 Run from the root of this checkout.

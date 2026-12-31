@@ -7,11 +7,12 @@ import type {
   BreakfastGoogleSheetPreviewResponse,
   BreakfastMenuItem,
   BreakfastMenuListResponse,
-  BreakfastOrder,
+  BreakfastMutationResult,
   BreakfastScheduleQuery,
   BreakfastScheduleResponse,
   CreateBreakfastMenuItemInput,
   GuestBreakfastMenuResponse,
+  GuestBreakfastOrderSummary,
   GuestUpsertBreakfastOrderInput,
   StaffUpsertBreakfastOrderInput,
   UpdateBreakfastConfigInput,
@@ -181,13 +182,13 @@ export const breakfastBackendService = {
     hotelId: string,
     body: StaffUpsertBreakfastOrderInput,
     accessToken: string,
-  ): Promise<BreakfastOrder> {
+  ): Promise<BreakfastMutationResult> {
     const raw = await httpServer.put<unknown>(
       `/hotels/${encodeURIComponent(hotelId)}/breakfast/orders`,
       body,
       { headers: authHeader(accessToken) },
     );
-    return unwrapApiEnvelope<BreakfastOrder>(raw).data;
+    return unwrapApiEnvelope<BreakfastMutationResult>(raw).data;
   },
 
   async updateOrderStatus(
@@ -195,13 +196,13 @@ export const breakfastBackendService = {
     orderId: string,
     body: UpdateBreakfastOrderStatusInput,
     accessToken: string,
-  ): Promise<BreakfastOrder> {
+  ): Promise<BreakfastMutationResult> {
     const raw = await httpServer.patch<unknown>(
       `/hotels/${encodeURIComponent(hotelId)}/breakfast/orders/${encodeURIComponent(orderId)}/status`,
       body,
       { headers: authHeader(accessToken) },
     );
-    return unwrapApiEnvelope<BreakfastOrder>(raw).data;
+    return unwrapApiEnvelope<BreakfastMutationResult>(raw).data;
   },
 
   // GuestOS backend proxy methods
@@ -224,25 +225,26 @@ export const breakfastBackendService = {
     sessionToken: string,
     body: GuestUpsertBreakfastOrderInput,
     locale?: string,
-  ): Promise<BreakfastOrder> {
+  ): Promise<GuestBreakfastOrderSummary> {
     const raw = await httpServer.put<unknown>("/guest/breakfast/orders", body, {
       headers: {
         ...authHeader(sessionToken),
         ...(locale ? { "x-lang": locale } : {}),
       },
     });
-    return unwrapApiEnvelope<BreakfastOrder>(raw).data;
+    return unwrapApiEnvelope<GuestBreakfastOrderSummary>(raw).data;
   },
 
   async guestCancelOrder(
     sessionToken: string,
     orderId: string,
+    expectedUpdatedAt: string,
     reason?: string,
     locale?: string,
   ): Promise<{ id: string; serviceDate: string; status: string }> {
     const raw = await httpServer.patch<unknown>(
       `/guest/breakfast/orders/${encodeURIComponent(orderId)}/cancel`,
-      { reason },
+      { expectedUpdatedAt, reason },
       {
         headers: {
           ...authHeader(sessionToken),

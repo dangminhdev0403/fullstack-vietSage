@@ -32,6 +32,12 @@ export function useGuestBreakfast(options: {
     ...menuOptions,
     enabled: Boolean(enabled && sessionToken),
     staleTime: 10_000,
+    refetchOnWindowFocus: "always",
+    refetchInterval: ({ state }) =>
+      state.data?.currentOrder?.status === "SUBMITTED" ||
+      state.data?.currentOrder?.status === "CONFIRMED"
+        ? 20_000
+        : false,
   });
 
   const upsertMutation = useMutation(bound.mutations.upsertOrder.options());
@@ -39,16 +45,16 @@ export function useGuestBreakfast(options: {
 
   return {
     data: query.data ?? null,
+    dataUpdatedAt: query.dataUpdatedAt,
     isLoading: query.isLoading,
     isFetching: query.isFetching,
     isError: query.isError,
     error: query.error,
     refetch: query.refetch,
-    submitOrder: (payload: GuestUpsertBreakfastOrderInput) =>
-      upsertMutation.mutateAsync(payload),
+    submitOrder: (payload: GuestUpsertBreakfastOrderInput) => upsertMutation.mutateAsync(payload),
     isSubmitting: upsertMutation.isPending,
-    cancelOrder: (orderId: string, reason?: string) =>
-      cancelMutation.mutateAsync({ orderId, reason }),
+    cancelOrder: (orderId: string, expectedUpdatedAt: string, reason?: string) =>
+      cancelMutation.mutateAsync({ orderId, expectedUpdatedAt, reason }),
     isCancelling: cancelMutation.isPending,
   };
 }

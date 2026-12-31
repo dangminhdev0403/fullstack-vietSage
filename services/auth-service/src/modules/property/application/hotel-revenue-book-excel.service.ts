@@ -644,7 +644,7 @@ export class HotelRevenueBookExcelService {
     const consumedPmsExportRows = new Set<string>();
     const consumedPmsKeyCounts = new Map<string, number>();
 
-    let skippedCount = 0;
+    let skippedCount = issues.filter((issue) => issue.code === "BREAKFAST_FOLIO_ROW").length;
     let pmsOverlapSkipped = 0;
     let totalRevenueToAdd = 0;
     let totalCollectedToAdd = 0;
@@ -1116,6 +1116,7 @@ export class HotelRevenueBookExcelService {
     let colRoomRev = -1;
     let colChannelRev = -1;
     const dynamicServiceCols: Array<{ col: number; category: RevenueBookCategory }> = [];
+    let colBreakfast = -1;
     let colOtherServiceRev = -1;
     let colPayDate = -1;
     let colCash = -1;
@@ -1139,6 +1140,7 @@ export class HotelRevenueBookExcelService {
 
       if (h6 === "doanh thu tien phong") colRoomRev = c;
       else if (h6 === "doanh thu kenh ban") colChannelRev = c;
+      else if (h6 === "an sang" || h6 === "doanh thu an sang") colBreakfast = c;
       else if (h6 === "doanh thu dich vu khac") colOtherServiceRev = c;
       else if (h6 === "ngay thang thanh toan") colPayDate = c;
       else if (
@@ -1168,6 +1170,7 @@ export class HotelRevenueBookExcelService {
     }
 
     let processedRows = 0;
+    let afterBreakfastRow = false;
     const nowLimitMs = Date.now() + 60_000;
 
     for (let r = 9; r <= ws.rowCount; r += 1) {
@@ -1211,6 +1214,26 @@ export class HotelRevenueBookExcelService {
         throw new BadRequestException(
           `File Excel vượt quá giới hạn tối đa ${MAX_EXCEL_ROWS} dòng mỗi lần nhập.`,
         );
+      }
+
+      // This column exists only on automatic folio rows. Never turn a posting or
+      // its reversal into a manual entry, even when the folio total has changed.
+      if (colBreakfast > 0) {
+        const breakfast = readCellNumber(row.getCell(colBreakfast));
+        if (breakfast.invalid || breakfast.value) {
+          issues.push({
+            severity: breakfast.invalid ? "error" : "warning",
+            sheet: ws.name,
+            row: r,
+            column: "Ăn sáng",
+            code: breakfast.invalid ? "INVALID_BREAKFAST_AMOUNT" : "BREAKFAST_FOLIO_ROW",
+            message: breakfast.invalid
+              ? `Dòng ${r} có số tiền ăn sáng không hợp lệ.`
+              : `Bỏ qua dòng ${r} vì tiền ăn sáng được ghi tự động theo hóa đơn lưu trú.`,
+          });
+          afterBreakfastRow = true;
+          continue;
+        }
       }
 
       // Sum revenue buckets
@@ -1286,7 +1309,7 @@ export class HotelRevenueBookExcelService {
 
       if (nonZeroBuckets.length === 0) {
         // Payment-only continuation row (e.g., split payment across rows in exported book)
-        if (rowTotalPaid > 0 && receivedAt && out.length > 0) {
+        if (!afterBreakfastRow && rowTotalPaid > 0 && receivedAt && out.length > 0) {
           const prev = out[out.length - 1];
           if (
             prev.date === dateRes.value &&
@@ -1315,6 +1338,7 @@ export class HotelRevenueBookExcelService {
         continue;
       }
 
+      afterBreakfastRow = false;
       if (rowTotalPaid > rowTotalRevenue + 0.01) {
         issues.push({
           severity: "warning",

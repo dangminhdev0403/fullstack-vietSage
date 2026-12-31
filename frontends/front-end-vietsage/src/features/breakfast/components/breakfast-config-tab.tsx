@@ -4,10 +4,7 @@ import { type FormEvent, useState } from "react";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { showErrorAlert, showSuccessAlert } from "@/libs/swal";
-import {
-  useHotelBreakfastConfig,
-  useHotelBreakfastMutations,
-} from "../hooks/use-hotel-breakfast";
+import { useHotelBreakfastConfig, useHotelBreakfastMutations } from "../hooks/use-hotel-breakfast";
 import type { BreakfastCutoffMode } from "../types/breakfast-contract";
 
 type Props = {
@@ -34,7 +31,10 @@ export function BreakfastConfigTab({ hotelId, canManage }: Props) {
   const [allowRestaurantDineIn, setAllowRestaurantDineIn] = useState(true);
   const [allowRoomDelivery, setAllowRoomDelivery] = useState(false);
   const [defaultNotice, setDefaultNotice] = useState("");
-  const [syncedConfig, setSyncedConfig] = useState(config);
+  const [syncedConfig, setSyncedConfig] = useState<typeof config>(undefined);
+  const [preparationMinutes, setPreparationMinutes] = useState(30);
+  const [includedValue, setIncludedValue] = useState(0);
+  const [includePerGuest, setIncludePerGuest] = useState(false);
 
   if (config && config !== syncedConfig) {
     setSyncedConfig(config);
@@ -44,6 +44,9 @@ export function BreakfastConfigTab({ hotelId, canManage }: Props) {
     setTimeSlots(config.timeSlots);
     setCutoffMode(config.cutoffMode);
     setCutoffTime(config.cutoffTime);
+    setPreparationMinutes(config.preparationMinutes);
+    setIncludedValue(config.includedValue);
+    setIncludePerGuest(config.includePerGuest);
     setAllowRestaurantDineIn(config.allowRestaurantDineIn);
     setAllowRoomDelivery(config.allowRoomDelivery);
     setDefaultNotice(config.defaultNotice ?? "");
@@ -89,6 +92,9 @@ export function BreakfastConfigTab({ hotelId, canManage }: Props) {
         timeSlots,
         cutoffMode,
         cutoffTime,
+        preparationMinutes,
+        includedValue,
+        includePerGuest,
         allowRestaurantDineIn,
         allowRoomDelivery,
         defaultNotice: defaultNotice.trim() || null,
@@ -136,9 +142,7 @@ export function BreakfastConfigTab({ hotelId, canManage }: Props) {
     <form onSubmit={handleSubmit} className="space-y-6">
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
         <div className="flex items-center justify-between gap-4">
-          <h2 className="text-balance text-lg font-bold text-[#25483f]">
-            Nhận đơn qua QR
-          </h2>
+          <h2 className="text-balance text-lg font-bold text-[#25483f]">Nhận đơn qua QR</h2>
           <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2">
             <input
               type="checkbox"
@@ -209,10 +213,53 @@ export function BreakfastConfigTab({ hotelId, canManage }: Props) {
             </label>
           </div>
 
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <label className="space-y-1.5 text-base font-semibold text-slate-800">
+              Chốt trước mỗi ca (phút)
+              <input
+                type="number"
+                min={0}
+                max={240}
+                required
+                value={preparationMinutes}
+                disabled={!canManage}
+                onChange={(event) => setPreparationMinutes(Number(event.target.value))}
+                className="min-h-11 w-full rounded-xl border border-slate-300 px-3 focus:ring-2 focus:ring-emerald-600"
+              />
+            </label>
+            <label className="space-y-1.5 text-base font-semibold text-slate-800">
+              Hạn mức mỗi suất (đ)
+              <input
+                type="number"
+                min={0}
+                max={100000000}
+                required
+                value={includedValue}
+                disabled={!canManage}
+                onChange={(event) => setIncludedValue(Number(event.target.value))}
+                className="min-h-11 w-full rounded-xl border border-slate-300 px-3 focus:ring-2 focus:ring-emerald-600"
+              />
+            </label>
+          </div>
+          <p className="mt-2 text-pretty text-sm text-slate-600">
+            Khách chỉ được đặt và sửa trước cả giờ chốt chung và thời hạn của ca đã chọn.
+          </p>
+          <label className="mt-4 flex min-h-11 items-center gap-3 text-base font-semibold text-slate-800">
+            <input
+              type="checkbox"
+              checked={includePerGuest}
+              onChange={(event) => setIncludePerGuest(event.target.checked)}
+              disabled={!canManage}
+              className="size-5 accent-emerald-700"
+            />
+            Mọi phòng đều bao gồm một suất mỗi khách mỗi sáng
+          </label>
+          <p className="mt-1 text-pretty text-sm text-slate-600">
+            Suất đã mua thêm được tính riêng. Mỗi suất áp dụng cho một món chính hoặc combo, ưu tiên
+            món có giá cao nhất. Đặt hạn mức bằng 0 để bao gồm toàn bộ giá món.
+          </p>
           <div className="mt-5 space-y-2.5">
-            <span className="block text-sm font-semibold text-slate-700">
-              Khung giờ phục vụ
-            </span>
+            <span className="block text-sm font-semibold text-slate-700">Khung giờ phục vụ</span>
             <div className="flex flex-wrap gap-2">
               {timeSlots.map((slot) => (
                 <span
@@ -278,9 +325,7 @@ export function BreakfastConfigTab({ hotelId, canManage }: Props) {
                 onChange={(e) => setAllowRestaurantDineIn(e.target.checked)}
                 className="size-5 accent-emerald-600"
               />
-              <span className="text-sm font-semibold text-slate-900">
-                Ăn tại nhà hàng
-              </span>
+              <span className="text-sm font-semibold text-slate-900">Ăn tại nhà hàng</span>
             </label>
 
             <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3.5">
@@ -291,16 +336,12 @@ export function BreakfastConfigTab({ hotelId, canManage }: Props) {
                 onChange={(e) => setAllowRoomDelivery(e.target.checked)}
                 className="size-5 accent-emerald-600"
               />
-              <span className="text-sm font-semibold text-slate-900">
-                Giao tận phòng
-              </span>
+              <span className="text-sm font-semibold text-slate-900">Giao tận phòng</span>
             </label>
           </div>
 
           <label className="mt-5 block space-y-1.5">
-            <span className="text-sm font-semibold text-slate-700">
-              Ghi chú hiển thị cho khách
-            </span>
+            <span className="text-sm font-semibold text-slate-700">Ghi chú hiển thị cho khách</span>
             <textarea
               rows={3}
               value={defaultNotice}

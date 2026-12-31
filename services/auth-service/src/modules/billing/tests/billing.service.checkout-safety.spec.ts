@@ -80,6 +80,43 @@ describe("BillingService checkout safety", () => {
     jest.useRealTimers();
   });
 
+  it("shows the next unresolved breakfast at checkout without charging it as a service", async () => {
+    const service = createService(
+      {},
+      {
+        getFolioSummary: jest.fn().mockResolvedValue({
+          latestItemPostedAt: null,
+          grouped: [],
+          folio: {
+            id: "folio-1",
+            hotelId: "hotel-1",
+            stayId: "stay-1",
+            status: FolioStatus.OPEN,
+            totalAmount: new Prisma.Decimal(400000),
+            stay: {
+              breakfastOrders: [
+                {
+                  serviceDate: "2026-07-18",
+                  servingSlot: "07:30-08:30",
+                  hotel: { timezone: "Asia/Ho_Chi_Minh" },
+                },
+              ],
+            },
+          },
+        }),
+      },
+    );
+
+    const summary = await service.getFolioSummary("staff", "role", "hotel-1", "folio-1");
+    expect(summary.breakfastCheckout).toEqual({
+      serviceDate: "2026-07-18",
+      servingSlot: "07:30-08:30",
+      requiresResolution: true,
+    });
+    expect(summary.activeServiceRequests).toEqual([]);
+    expect(summary.total.toString()).toBe("400000");
+  });
+
   it("issueInvoice issues an invoice and only moves an OPEN folio to CHECKOUT_PENDING", async () => {
     const tx = {
       $queryRawUnsafe: jest.fn().mockResolvedValue([]),
@@ -3609,7 +3646,7 @@ describe("BillingService checkout safety", () => {
 });
 
 describe("Checkout expected balance guard", () => {
-  function guardedFixture(existingBalance?: number) {
+  function guardedFixture(existingBalance?: number, breakfastDate?: string) {
     const folio = {
       id: "folio-1",
       hotelId: "hotel-1",
@@ -3618,7 +3655,17 @@ describe("Checkout expected balance guard", () => {
       currency: "VND",
       hotel: { id: "hotel-1" },
       room: {},
-      stay: {},
+      stay: {
+        breakfastOrders: breakfastDate
+          ? [
+              {
+                serviceDate: breakfastDate,
+                servingSlot: "06:30-07:30",
+                hotel: { timezone: "Asia/Ho_Chi_Minh" },
+              },
+            ]
+          : [],
+      },
     };
     const invoice = {
       id: "invoice-1",
@@ -3646,6 +3693,7 @@ describe("Checkout expected balance guard", () => {
         ]),
       },
       guestStay: { updateMany: jest.fn() },
+      guestBreakfastOrder: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
     };
     const prisma = {
       invoice: {
@@ -3662,6 +3710,56 @@ describe("Checkout expected balance guard", () => {
     Reflect.set(service, "applyBookingDepositsToInvoice", jest.fn().mockResolvedValue(invoice));
     return { service, tx, prisma, invoice };
   }
+
+  describe("breakfast at checkout", () => {
+    beforeEach(() => {
+      jest.useFakeTimers().setSystemTime(new Date("2026-07-18T17:00:00.000Z"));
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it.each([undefined, 200000])(
+      "blocks today's meal at local midnight before creating or reusing an invoice (%s)",
+      async (existingBalance) => {
+        const f = guardedFixture(existingBalance, "2026-07-19");
+        await expect(
+          f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", {
+            isEarlyDeparture: true,
+          }),
+        ).rejects.toThrow("Bữa sáng ngày 19/07/2026, khung 06:30-07:30");
+        expect(f.tx.invoice.create).not.toHaveBeenCalled();
+        expect(f.tx.guestBreakfastOrder.updateMany).not.toHaveBeenCalled();
+        expect(f.tx.folio.update).not.toHaveBeenCalled();
+        expect(f.tx.guestStay.updateMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it("cancels only this stay's future open meals without adding them to the invoice", async () => {
+      const f = guardedFixture(undefined, "2026-07-20");
+      await f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", {
+        isEarlyDeparture: true,
+      });
+      expect(f.tx.guestBreakfastOrder.updateMany).toHaveBeenCalledWith({
+        where: {
+          hotelId: "hotel-1",
+          stayId: "stay-1",
+          status: { in: ["SUBMITTED", "CONFIRMED", "PREPARING"] },
+          serviceDate: { gte: "2026-07-20" },
+        },
+        data: {
+          status: "CANCELLED",
+          cancelReason: expect.any(String),
+          cancelledAt: expect.any(Date),
+          withdrawnAt: expect.any(Date),
+          updatedByUserId: "user-1",
+        },
+      });
+      const { data } = f.tx.invoice.create.mock.calls[0][0];
+      expect(data.totalAmount.toString()).toBe("200000");
+      expect(data.invoiceSnapshotJson.stay).not.toHaveProperty("breakfastOrders");
+    });
+  });
 
   it.each([0, 1, 200001])(
     "rejects mismatched expected balance %s on reused invoice before state changes",
@@ -4287,6 +4385,7 @@ describe("Hourly checkout effectiveCheckOutAt & audit timing", () => {
         checkedInAt: new Date("2026-12-27T07:00:00Z"),
         plannedCheckInAt: new Date("2026-12-27T07:00:00Z"),
         plannedCheckOutAt: new Date("2026-12-30T05:00:00Z"),
+        checkedOutAt: new Date("2026-12-30T05:00:00Z"),
         nightlyRateSnapshot: 1500000,
       },
     };

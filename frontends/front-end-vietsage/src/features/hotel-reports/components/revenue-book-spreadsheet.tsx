@@ -3,6 +3,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { useRevenueBookCustomStore } from "../store/revenue-book-custom-store";
+import { RevenueBookDialog } from "./revenue-book-dialog";
 import type {
   EditRevenueBookCellField,
   EditRevenueBookCellInput,
@@ -11,6 +12,7 @@ import type {
 } from "../types/revenue-book-contract";
 import {
   a21HotelId,
+  BREAKFAST_REVENUE_ID,
   activityRefundAmount,
   addMoney,
   compactA21ImportedActivities,
@@ -227,7 +229,8 @@ export function RevenueBookSpreadsheet({
   const visibleServiceCategories = useMemo(
     () =>
       activeServiceCategories.filter(
-        (category) => !hiddenServiceCategorySet.has(category.id),
+        (category) =>
+          category.id === BREAKFAST_REVENUE_ID || !hiddenServiceCategorySet.has(category.id),
       ),
     [activeServiceCategories, hiddenServiceCategorySet],
   );
@@ -254,6 +257,17 @@ export function RevenueBookSpreadsheet({
   const [savingMoneyCellKey, setSavingMoneyCellKey] = useState<string | null>(null);
 
   const allActivities = useMemo(() => buildActivities(book), [book]);
+  const [selectedBreakfast, setSelectedBreakfast] = useState<{
+    entryId: string;
+    date: string;
+  } | null>(null);
+  const breakfastActivity = selectedBreakfast
+    ? allActivities.find((activity) =>
+        activity.entry.id === selectedBreakfast.entryId &&
+        activity.date === selectedBreakfast.date &&
+        activity.revenue?.breakfastDetails?.length,
+      )
+    : undefined;
 
   const filteredActivities = useMemo(() => {
     if (!filter.trim()) return allActivities;
@@ -858,6 +872,7 @@ export function RevenueBookSpreadsheet({
           </button>
 
           {activeServiceCategories.map((category) => {
+            if (category.id === BREAKFAST_REVENUE_ID) return null;
             const isVisible = !hiddenServiceCategorySet.has(category.id);
             return (
               <button
@@ -1363,8 +1378,18 @@ export function RevenueBookSpreadsheet({
                               key={category.id}
                               className="px-2 py-2 text-right tabular-nums text-slate-800"
                             >
-                              {renderReadOnlyMoney(
-                                amounts.serviceCategoryRevenues[category.id] ?? 0,
+                              {category.id === BREAKFAST_REVENUE_ID && act.revenue?.breakfastDetails?.length ? (
+                                <button
+                                  type="button"
+                                  className="min-h-11 min-w-11 whitespace-nowrap rounded text-base font-semibold text-sky-800 underline underline-offset-4 hover:text-sky-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700"
+                                  aria-haspopup="dialog"
+                                  aria-label={`Xem chi tiết ăn sáng phòng ${entry.roomNumber ?? "—"} ngày ${dateLabel(act.date)}, ${money(amounts.serviceCategoryRevenues[category.id] ?? 0, currency)}`}
+                                  onClick={() => setSelectedBreakfast({ entryId: entry.id, date: act.date })}
+                                >
+                                  {money(amounts.serviceCategoryRevenues[category.id] ?? 0, currency)}
+                                </button>
+                              ) : (
+                                renderReadOnlyMoney(amounts.serviceCategoryRevenues[category.id] ?? 0)
                               )}
                             </td>
                           ))}
@@ -1843,6 +1868,45 @@ export function RevenueBookSpreadsheet({
           </tfoot>
         </table>
       </div>
+      {breakfastActivity?.revenue?.breakfastDetails && (
+        <RevenueBookDialog
+          title={`Ăn sáng · Phòng ${breakfastActivity.entry.roomNumber ?? "—"} · ${dateLabel(breakfastActivity.date)}`}
+          onClose={() => setSelectedBreakfast(null)}
+        >
+          <ul className="divide-y divide-slate-200 text-base text-slate-900">
+            {breakfastActivity.revenue.breakfastDetails.map((detail, index) => {
+              const delivery = detail.deliveryMode === "ROOM_DELIVERY"
+                ? "Giao tại phòng"
+                : detail.deliveryMode === "RESTAURANT" ? "Tại nhà hàng" : null;
+              const service = [
+                detail.serviceDate && dateLabel(detail.serviceDate),
+                detail.servingSlot,
+                delivery,
+                detail.includedPortions > 0 && `Đã bao gồm ${detail.includedPortions} suất`,
+              ].filter(Boolean).join(" · ");
+              return (
+                <li key={`${detail.occurredAt}-${index}`} className="flex flex-wrap justify-between gap-3 py-3">
+                  <div className="min-w-0 flex-1 basis-52">
+                    <p className="text-pretty font-semibold">
+                      {detail.amount < 0 ? "Hủy ghi tiền" : detail.isPrepaid ? "Mua cùng đặt phòng" : "Đã phục vụ"}
+                      {" · "}{localParts(detail.occurredAt, book.timeZone).time}
+                    </p>
+                    <p className="mt-1 break-words text-pretty">{detail.description}</p>
+                    {service && <p className="mt-1 text-pretty text-sm text-slate-700">{service}</p>}
+                  </div>
+                  <span className="whitespace-nowrap font-semibold tabular-nums">{money(detail.amount, currency)}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="flex flex-wrap justify-between gap-2 border-t border-slate-300 pt-4 text-base font-bold">
+            <span>Tổng tiền ăn sáng</span>
+            <span className="whitespace-nowrap tabular-nums">
+              {money(breakfastActivity.revenue.serviceCategoryRevenues[BREAKFAST_REVENUE_ID] ?? 0, currency)}
+            </span>
+          </div>
+        </RevenueBookDialog>
+      )}
     </div>
   );
 }

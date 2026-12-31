@@ -28,7 +28,7 @@ export function VsLogoutButton({
     const confirmed = await SwalVietSage.fire({
       icon: "question",
       title: "Đăng xuất?",
-      text: "Bạn sẽ cần đăng nhập lại để tiếp tục sử dụng hệ\u00A0thống.",
+      text: "Bạn sẽ cần đăng nhập lại.",
       showCancelButton: true,
       confirmButtonText: "Đồng ý đăng xuất",
       cancelButtonText: "Hủy",

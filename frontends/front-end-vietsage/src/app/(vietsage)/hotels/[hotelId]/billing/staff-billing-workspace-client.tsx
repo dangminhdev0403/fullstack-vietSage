@@ -1,10 +1,10 @@
 "use client";
 /* eslint-disable react-hooks/exhaustive-deps -- billing overlays intentionally bind to the active workspace snapshot. */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type UIEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   escapeHtml,
   showConfirmDialog,
@@ -17,6 +17,7 @@ import {
 
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
+import { FOLIO_STATUSES } from "@/features/billing/types/billing-contract";
 import type {
   BillingPage,
   FolioItem,
@@ -29,6 +30,7 @@ import type {
 } from "@/features/billing/types/billing-contract";
 import { groupFoliosResource } from "@/features/billing/resources/group-folios-resource";
 import { folioPreviewResource } from "@/features/billing/resources/folio-preview-resource";
+import { folioListResource } from "@/features/billing/resources/folio-list-resource";
 import { formatMoney } from "@/features/billing/utils/money";
 import { PaymentMethodSplitInput } from "@/features/billing/components/payment-method-split-input";
 import {
@@ -294,13 +296,25 @@ export function StaffBillingWorkspaceClient({
   workspacePath,
   invoiceBasePath,
 }: Props) {
-  const folios = useMemo(
-    () => sortFoliosOpenFirst(foliosPage.items),
-    [foliosPage.items],
-  );
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const search = searchParams?.get("folioQuery") ?? "";
+  const statusFilter = searchParams?.get("folioStatus") ?? "ALL";
+  const exactStatus = FOLIO_STATUSES.find((status) => status === statusFilter);
+  const folioListInput = useMemo(
+    () => ({ q: search, exactStatus, limit: foliosPage.limit }),
+    [exactStatus, foliosPage.limit, search],
+  );
+  const folioListQuery = useInfiniteQuery({
+    ...folioListResource.bind({ hotelId }).infiniteQueries.list.options(folioListInput),
+    initialData: { pages: [foliosPage], pageParams: [1] },
+  });
+  const loadedFolios = useMemo(() => {
+    const rows = folioListQuery.data?.pages.flatMap((page) => page.items) ?? foliosPage.items;
+    return Array.from(new Map(rows.map((folio) => [folio.id, folio])).values());
+  }, [folioListQuery.data?.pages, foliosPage.items]);
+  const folios = useMemo(() => sortFoliosOpenFirst(loadedFolios), [loadedFolios]);
   const queryClient = useQueryClient();
   const encodedHotelId = encodeURIComponent(hotelId);
   const resolvedWorkspacePath =
@@ -404,7 +418,6 @@ export function StaffBillingWorkspaceClient({
     refetchInterval: 10_000,
   });
   const [saving, setSaving] = useState(false);
-  const search = searchParams?.get("folioQuery") ?? "";
   const [searchDraft, setSearchDraft] = useState(search);
   const [prevSearch, setPrevSearch] = useState(search);
   if (search !== prevSearch) {
@@ -412,8 +425,16 @@ export function StaffBillingWorkspaceClient({
     setSearchDraft(search);
   }
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const statusFilter = searchParams?.get("folioStatus") ?? "ALL";
-  const listPageCount = Math.max(1, Math.ceil(foliosPage.total / foliosPage.limit));
+  const folioListViewportRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreFolios = useCallback(() => {
+    if (!folioListQuery.hasNextPage || folioListQuery.isFetchingNextPage) return;
+    void folioListQuery.fetchNextPage();
+  }, [folioListQuery.fetchNextPage, folioListQuery.hasNextPage, folioListQuery.isFetchingNextPage]);
+  const handleFolioListScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const viewport = event.currentTarget;
+    const distanceToBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+    if (distanceToBottom <= 160) loadMoreFolios();
+  }, [loadMoreFolios]);
 
   useEffect(() => {
     return () => {
@@ -422,6 +443,12 @@ export function StaffBillingWorkspaceClient({
       }
     };
   }, []);
+
+  useEffect(() => {
+    const viewport = folioListViewportRef.current;
+    if (!viewport || viewport.scrollHeight > viewport.clientHeight + 40) return;
+    loadMoreFolios();
+  }, [folios.length, loadMoreFolios]);
 
   function updateList(params: Record<string, string | null>) {
     const next = new URLSearchParams(searchParams?.toString());
@@ -1844,7 +1871,12 @@ export function StaffBillingWorkspaceClient({
         </div>
 
         {/* List items - Viewport Scrollable */}
-        <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--outline-variant)]/40">
+        <div
+          ref={folioListViewportRef}
+          onScroll={handleFolioListScroll}
+          aria-busy={folioListQuery.isFetchingNextPage}
+          className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--outline-variant)]/40"
+        >
           {checkoutMode === "GROUP" ? (
             <>
               {billingGroups.map((group) => (
@@ -1907,14 +1939,6 @@ export function StaffBillingWorkspaceClient({
                             }
                           />
                         </div>
-                        <p className="text-xs text-[var(--on-surface-variant)] truncate font-mono font-bold">
-                          {folio.folioNumber ?? folio.id}
-                        </p>
-                        {displayBookingCode(folio) ? (
-                <p className="mt-0.5 text-xs font-semibold tracking-wide text-slate-500">
-                            Mã đặt phòng: {displayBookingCode(folio)}
-                          </p>
-                        ) : null}
                       </div>
                       <div className="text-right shrink-0">
                         <p className="text-sm font-black text-[var(--primary)]">
@@ -1934,13 +1958,26 @@ export function StaffBillingWorkspaceClient({
             </>
           )}
         </div>
-        {listPageCount > 1 && (
-          <nav aria-label="Trang hóa đơn lưu trú" className="flex flex-wrap items-center justify-between gap-2 border-t p-2 text-sm">
-            <button type="button" disabled={foliosPage.page <= 1} className="min-h-11 px-1 disabled:opacity-50" onClick={() => updateList({ folioPage: String(foliosPage.page - 1) })}>Trước</button>
-            <span aria-live="polite">Trang {foliosPage.page}/{listPageCount}</span>
-            <button type="button" disabled={foliosPage.page >= listPageCount} className="min-h-11 px-1 disabled:opacity-50" onClick={() => updateList({ folioPage: String(foliosPage.page + 1) })}>Sau</button>
-          </nav>
-        )}
+        {folioListQuery.isError ? (
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-rose-100 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+            <span>Không tải được thêm hóa đơn.</span>
+            <button
+              type="button"
+              className="min-h-11 font-semibold underline"
+              onClick={() => void folioListQuery.refetch()}
+            >
+              Thử lại
+            </button>
+          </div>
+        ) : folioListQuery.isFetchingNextPage ? (
+          <div className="shrink-0 border-t border-slate-100 px-3 py-2 text-center text-sm text-[var(--on-surface-variant)]" aria-live="polite">
+            Đang tải thêm hóa đơn...
+          </div>
+        ) : folioListQuery.hasNextPage ? null : folios.length > 0 ? (
+          <div className="shrink-0 border-t border-slate-100 px-3 py-2 text-center text-sm text-[var(--on-surface-variant)]">
+            Đã hiển thị toàn bộ danh sách.
+          </div>
+        ) : null}
       </aside>
 
       {/* CỘT 2: CHI TIẾT FOLIO HOẶC BẢNG THANH TOÁN ĐOÀN */}

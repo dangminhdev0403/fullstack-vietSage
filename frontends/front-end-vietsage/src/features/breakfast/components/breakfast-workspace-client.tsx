@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
@@ -22,6 +23,7 @@ type Props = {
 
 export function BreakfastWorkspaceClient({
   hotelId,
+  hotelName,
   canManageOrders,
   canManageMenu,
 }: Props) {
@@ -31,12 +33,16 @@ export function BreakfastWorkspaceClient({
     defaultValue: "schedule",
   });
 
-  const [selectedDate, setSelectedDate] = useState<string | undefined>(undefined);
+  const initialDate = useSearchParams().get("date");
+  const [selectedDate, setSelectedDate] = useState<string | undefined>(
+    initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? initialDate : undefined,
+  );
   const [scheduleMeta, setScheduleMeta] = useState<{
     serviceDate: string;
     todayDate: string;
     tomorrowDate: string;
     cutoffTime: string;
+    preparationMinutes: number;
     cutoffMode: "PREVIOUS_DAY" | "SAME_DAY";
     isBeforeCutoff: boolean;
   } | null>(null);
@@ -50,6 +56,7 @@ export function BreakfastWorkspaceClient({
         prev.todayDate === data.todayDate &&
         prev.tomorrowDate === data.tomorrowDate &&
         prev.cutoffTime === data.config.cutoffTime &&
+        prev.preparationMinutes === data.config.preparationMinutes &&
         prev.cutoffMode === data.config.cutoffMode &&
         prev.isBeforeCutoff === data.isBeforeCutoff
       ) {
@@ -60,6 +67,7 @@ export function BreakfastWorkspaceClient({
         todayDate: data.todayDate,
         tomorrowDate: data.tomorrowDate,
         cutoffTime: data.config.cutoffTime,
+        preparationMinutes: data.config.preparationMinutes,
         cutoffMode: data.config.cutoffMode,
         isBeforeCutoff: data.isBeforeCutoff,
       };
@@ -82,12 +90,12 @@ export function BreakfastWorkspaceClient({
               <div
                 role="group"
                 aria-label="Chọn ngày bữa sáng"
-                className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-2xs"
+                className="inline-flex max-w-full flex-wrap items-center rounded-xl border border-slate-200 bg-white p-1 shadow-2xs"
               >
                 <button
                   type="button"
                   onClick={() => setSelectedDate(scheduleMeta.todayDate)}
-                  className={`min-h-9 whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-colors ${
+                  className={`min-h-11 whitespace-nowrap rounded-lg px-3 text-base font-semibold transition-colors ${
                     currentServiceDate === scheduleMeta.todayDate
                       ? "bg-emerald-50 text-emerald-700"
                       : "text-slate-600 hover:bg-slate-50"
@@ -98,7 +106,7 @@ export function BreakfastWorkspaceClient({
                 <button
                   type="button"
                   onClick={() => setSelectedDate(scheduleMeta.tomorrowDate)}
-                  className={`min-h-9 whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-colors ${
+                  className={`min-h-11 whitespace-nowrap rounded-lg px-3 text-base font-semibold transition-colors ${
                     currentServiceDate === scheduleMeta.tomorrowDate
                       ? "bg-emerald-50 text-emerald-700"
                       : "text-slate-600 hover:bg-slate-50"
@@ -113,12 +121,12 @@ export function BreakfastWorkspaceClient({
                   onChange={(e) => {
                     if (e.target.value) setSelectedDate(e.target.value);
                   }}
-                  className="ml-1 min-h-9 rounded-lg border-0 bg-transparent px-2 text-sm font-medium text-slate-700 focus:outline-none"
+                  className="ml-1 min-h-11 rounded-lg border-0 bg-transparent px-2 text-base font-medium text-slate-700 focus-visible:ring-2 focus-visible:ring-emerald-700"
                 />
               </div>
 
               <span
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-semibold ${
                   scheduleMeta.isBeforeCutoff
                     ? "border-amber-200 bg-amber-50 text-amber-800"
                     : "border-slate-200 bg-slate-100 text-slate-600"
@@ -126,17 +134,27 @@ export function BreakfastWorkspaceClient({
               >
                 <VsIcon name="schedule" className="text-base" />
                 {scheduleMeta.isBeforeCutoff
-                  ? `Chốt ${scheduleMeta.cutoffTime} ${scheduleMeta.cutoffMode === "PREVIOUS_DAY" ? "hôm trước" : "cùng ngày"}`
-                  : "Đã quá giờ chốt"}
+                  ? `Chốt chung ${scheduleMeta.cutoffTime} ${scheduleMeta.cutoffMode === "PREVIOUS_DAY" ? "hôm trước" : "cùng ngày"}`
+                  : "Đã chốt thực đơn"}
               </span>
+              {scheduleMeta.isBeforeCutoff && scheduleMeta.cutoffMode === "SAME_DAY" ? (
+                <span className="text-sm text-slate-700">
+                  {scheduleMeta.preparationMinutes > 0
+                    ? `Khóa từng ca trước ${scheduleMeta.preparationMinutes} phút`
+                    : "Khóa khi ca bắt đầu"}
+                </span>
+              ) : null}
             </>
           ) : null}
 
-          {activeTab === "schedule" && canManageOrders ? (
+          {activeTab === "schedule" &&
+          canManageOrders &&
+          scheduleMeta &&
+          currentServiceDate >= scheduleMeta.todayDate ? (
             <button
               type="button"
               onClick={() => setExternalOrderTrigger("")}
-              className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-xs shadow-emerald-600/20 transition-colors hover:bg-emerald-500"
+              className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-600 px-4 text-base font-semibold text-white shadow-xs shadow-emerald-600/20 transition-colors hover:bg-emerald-500"
             >
               <VsIcon name="add" className="text-lg" />
               Đặt hộ phòng
@@ -153,9 +171,9 @@ export function BreakfastWorkspaceClient({
       >
         {(
           [
-            { key: "schedule", label: "Lịch phục vụ & Bếp", icon: "soup_kitchen" },
-            { key: "menu", label: "Thực đơn sáng", icon: "restaurant_menu" },
-            { key: "config", label: "Cài đặt phục vụ", icon: "tune" },
+            { key: "schedule", label: "Đơn ăn sáng", icon: "receipt_long" },
+            { key: "menu", label: "Thực đơn", icon: "restaurant_menu" },
+            { key: "config", label: "Cài đặt", icon: "tune" },
           ] as const
         ).map((tab) => {
           const isActive = activeTab === tab.key;
@@ -166,7 +184,7 @@ export function BreakfastWorkspaceClient({
               role="tab"
               aria-selected={isActive}
               onClick={() => setActiveTab(tab.key)}
-              className={`relative inline-flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 px-4 text-sm font-semibold transition-colors ${
+              className={`relative inline-flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 px-4 text-base font-semibold transition-colors ${
                 isActive
                   ? "border-emerald-600 text-emerald-700"
                   : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"
@@ -186,7 +204,9 @@ export function BreakfastWorkspaceClient({
       <section role="tabpanel">
         {activeTab === "schedule" ? (
           <BreakfastScheduleTab
+            key={selectedDate ?? "default"}
             hotelId={hotelId}
+            hotelName={hotelName}
             serviceDate={selectedDate}
             canManage={canManageOrders}
             onScheduleLoaded={handleScheduleLoaded}

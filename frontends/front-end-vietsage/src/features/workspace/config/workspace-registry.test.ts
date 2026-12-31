@@ -13,7 +13,7 @@ test("keeps platform navigation capability-driven", () => {
 
   assert.deepEqual(
     navigation.map((item) => item.href),
-    ["/admin/dashboard", "/admin/hotels"],
+    ["/admin/dashboard", "/admin/hotels", "/admin/marketplace", "/admin/billing"],
   );
 });
 
@@ -191,7 +191,7 @@ test("builds owner sidebar with operational modules and hotel settings", () => {
       {
         key: "staff.billing",
         href: "/owner/hotels/hotel-1/checkout",
-        label: "Thu chi & Hóa đơn",
+        label: "Thanh toán & Hóa đơn",
       },
       {
         key: "owner.hotel.profile",
@@ -355,7 +355,7 @@ test("shows front-desk guest operations only to manager and receptionist capabil
       {
         key: "staff.front-desk",
         href: "/hotels/hotel-1/front-desk",
-        label: "Quản lý khách lưu trú",
+        label: "Khách lưu trú",
         icon: "concierge",
         section: "OPERATIONS",
       },

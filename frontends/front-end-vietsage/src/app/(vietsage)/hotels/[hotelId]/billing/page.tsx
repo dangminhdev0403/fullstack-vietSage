@@ -63,8 +63,7 @@ export default async function StaffBillingPage({
       ).catch(() => null)
     : Promise.resolve(null);
 
-  const pageNumber = Number(filters.folioPage);
-  const page = Number.isSafeInteger(pageNumber) && pageNumber > 0 ? pageNumber : 1;
+  const page = 1;
   const q = filters.folioQuery?.trim().slice(0, 120) || undefined;
   const exactStatus = FOLIO_STATUSES.find((status) => status === filters.folioStatus);
   const folioId = filters.folioId || filters.folio;

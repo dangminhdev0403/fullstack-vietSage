@@ -571,7 +571,7 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
     hrefByPersona: {
       owner: "/owner/hotels/{hotelId}/checkout",
     },
-    label: "Thu chi & Hóa đơn",
+    label: "Thanh toán & Hóa đơn",
     icon: "payments",
     order: 50,
     section: "ADMINISTRATION",

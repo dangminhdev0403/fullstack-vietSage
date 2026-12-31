@@ -15,6 +15,16 @@ export interface RevenueBookCollection {
   isRefund?: boolean;
   changeAmount?: number;
 }
+export interface RevenueBookBreakfastDetail {
+  description: string;
+  amount: number;
+  occurredAt: string;
+  serviceDate: string | null;
+  servingSlot: string | null;
+  deliveryMode: string | null;
+  includedPortions: number;
+  isPrepaid: boolean;
+}
 export interface RevenueBookEntry {
   id: string;
   source: "FOLIO" | "MANUAL" | "DEPOSIT" | "RECEIVABLE";
@@ -35,6 +45,7 @@ export interface RevenueBookEntry {
   revenueTotal: number;
   revenueLines: Array<{
     date: string;
+    breakfastDetails?: RevenueBookBreakfastDetail[];
     roomRevenue: number;
     channelRevenue: number;
     minibarRevenue: number;
