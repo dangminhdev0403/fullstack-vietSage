@@ -122,14 +122,11 @@ export class VietRadarServiceClient {
     for (;;) {
       if (seenCursors.has(after)) throw new Error("VIETRADAR_SERVICE_CURSOR");
       seenCursors.add(after);
-      const pageRes = await fetch(
-        `${conn.baseUrl}/v1/sync-leads?after=${after}&limit=1500`,
-        {
-          headers,
-          redirect: "error",
-          signal: AbortSignal.timeout(20_000),
-        },
-      );
+      const pageRes = await fetch(`${conn.baseUrl}/v1/sync-leads?after=${after}&limit=1500`, {
+        headers,
+        redirect: "error",
+        signal: AbortSignal.timeout(20_000),
+      });
       if (!pageRes.ok) throw new Error("VIETRADAR_SERVICE_PAGE");
       const page = syncPageSchema.parse(await pageRes.json());
       if (page.release !== current.release) throw new Error("VIETRADAR_SERVICE_RELEASE_DRIFT");

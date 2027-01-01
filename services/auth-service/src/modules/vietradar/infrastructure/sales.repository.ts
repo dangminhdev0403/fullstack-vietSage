@@ -10,7 +10,6 @@ import {
 const leadSelect = {
   id: true,
   batchId: true,
-  overtureId: true,
   market: true,
   hotelName: true,
   address: true,

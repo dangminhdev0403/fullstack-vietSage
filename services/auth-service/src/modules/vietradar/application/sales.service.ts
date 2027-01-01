@@ -25,9 +25,8 @@ function platformActor(user?: AuthenticatedUser) {
 }
 
 function presentLead(lead: SalesLead, userId: string) {
-  const { overtureId: _overtureId, ...publicFields } = lead as SalesLead & { overtureId?: string };
   return {
-    ...publicFields,
+    ...lead,
     businessStatus: lead.businessStatus ? formatBusinessStatus(lead.businessStatus) : null,
     firstSeen: lead.firstSeen.toISOString().slice(0, 10),
     nextFollowUpAt: lead.nextFollowUpAt?.toISOString() ?? null,
