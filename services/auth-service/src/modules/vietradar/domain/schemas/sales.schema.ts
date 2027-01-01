@@ -30,10 +30,7 @@ export const businessStatusFilterSchema = z.enum([
   "UNKNOWN",
 ]);
 
-export const BUSINESS_STATUS_LABELS: Record<
-  z.infer<typeof businessStatusFilterSchema>,
-  string
-> = {
+export const BUSINESS_STATUS_LABELS: Record<z.infer<typeof businessStatusFilterSchema>, string> = {
   OPERATIONAL: "Đang hoạt động",
   FUTURE_OPENING: "Sắp khai trương",
   CLOSED_TEMPORARILY: "Tạm đóng",

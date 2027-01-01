@@ -29,7 +29,6 @@ const actor = {
 const lead: SalesLead = {
   id: "lead-1",
   batchId: "batch-1",
-  overtureId: "ov-1",
   hotelName: "Hạ Long",
   market: "Quảng Ninh",
   address: null,
