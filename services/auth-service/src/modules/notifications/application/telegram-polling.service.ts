@@ -29,12 +29,10 @@ export class TelegramPollingService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    // In production, prefer webhooks unless explicitly forced. In dev, run polling if webhook is not set.
+    // Shared bot tokens may already be owned by the Radar bridge or production.
     const forcePolling = process.env.TELEGRAM_POLLING === "true";
-    const isDev = process.env.NODE_ENV !== "production";
-
-    if (!forcePolling && !isDev) {
-      this.logger.log("Production environment without TELEGRAM_POLLING=true; polling disabled");
+    if (!forcePolling) {
+      this.logger.log("TELEGRAM_POLLING is not true; polling disabled");
       return;
     }
 
@@ -44,7 +42,7 @@ export class TelegramPollingService implements OnModuleInit, OnModuleDestroy {
         result?: { url?: string };
       }>("getWebhookInfo", {});
 
-      if (webhookInfo?.result?.url && !forcePolling) {
+      if (webhookInfo?.result?.url) {
         this.logger.log(
           `Telegram webhook is currently configured to: ${webhookInfo.result.url}. Polling disabled.`,
         );

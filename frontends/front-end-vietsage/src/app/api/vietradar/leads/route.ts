@@ -4,7 +4,16 @@ import { withRadarSession } from "./_backend";
 export function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const query: Record<string, string> = {};
-  for (const key of ["q", "market", "status", "batchId", "page", "limit"]) {
+  for (const key of [
+    "q",
+    "market",
+    "businessStatus",
+    "firstSeenFrom",
+    "firstSeenTo",
+    "batchId",
+    "page",
+    "limit",
+  ]) {
     const value = searchParams.get(key);
     if (value) query[key] = value;
   }

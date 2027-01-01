@@ -3933,6 +3933,7 @@ model VietRadarLead {
   firstSeen          DateTime            @db.Date
   roomCount          Int?
   roomCountSourceUrl String?
+  businessStatus     String?
   status             String              @default("NEW")
   assigneeId         String?
   assigneeName       String?

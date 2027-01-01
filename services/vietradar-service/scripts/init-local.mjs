@@ -31,6 +31,11 @@ if (
   throw new Error('Existing database, role or configuration. Refusing to overwrite.');
 if (psql("SELECT count(*) FROM pg_database WHERE datname='vietsage_auth'") !== '1')
   throw new Error('Expected VietSage PostgreSQL cluster');
+const published = spawnSync('docker', ['port', 'vietsage-postgres', '5432/tcp'], { encoding: 'utf8' });
+const ports = new Set(published.stdout?.trim().split(/\r?\n/).map(line => line.match(/:(\d+)$/)?.[1]));
+const [port] = ports;
+if (published.status !== 0 || ports.size !== 1 || !port || Number(port) < 1 || Number(port) > 65535)
+  throw new Error('Expected one published PostgreSQL port');
 const secret = () => randomBytes(32).toString('hex');
 const password = secret(),
   salt = randomBytes(16);
@@ -47,7 +52,7 @@ const verifier =
 writeFileSync(
   path,
   [
-    'RADAR_DATABASE_URL=postgresql://vietradar_app:' + password + '@127.0.0.1:5433/vietsage_radar',
+    'RADAR_DATABASE_URL=postgresql://vietradar_app:' + password + '@127.0.0.1:' + port + '/vietsage_radar',
     'RADAR_API_TOKEN=' + secret(),
     'RADAR_ACTOR_SECRET=' + secret(),
     'VIETRADAR_SYNC_ENABLED=false',

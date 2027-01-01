@@ -7337,6 +7337,8 @@ export interface components {
             firstSeen: string;
             roomCount: number | null;
             roomCountSourceUrl: string | null;
+            /** @description Trạng thái hoạt động của cơ sở */
+            businessStatus: string | null;
             /** @enum {string} */
             status: "NEW" | "CLAIMED" | "CONTACTED" | "DEMO_BOOKED" | "WON" | "CLOSED";
             assigneeId: string | null;
@@ -17189,6 +17191,9 @@ export interface operations {
                 limit?: number;
                 page?: number;
                 batchId?: string;
+                firstSeenTo?: string;
+                firstSeenFrom?: string;
+                businessStatus?: "OPERATIONAL" | "FUTURE_OPENING" | "CLOSED_TEMPORARILY" | "CLOSED_PERMANENTLY" | "UNKNOWN";
                 status?: "NEW" | "CLAIMED" | "CONTACTED" | "DEMO_BOOKED" | "WON" | "CLOSED";
                 market?: string;
                 q?: string;

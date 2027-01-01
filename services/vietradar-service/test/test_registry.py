@@ -1,4 +1,5 @@
 import unittest
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -10,6 +11,13 @@ KEY = "5ea30a53-bb0f-43c8-9395-a519be024ec3"
 
 
 class RegistryTest(unittest.TestCase):
+    def test_invalid_parallelism_stops_before_source_access(self):
+        for value in ("0", "33", "invalid"):
+            with patch.dict(os.environ, {"RADAR_GERS_WORKERS": value}):
+                with self.assertRaises(ValueError):
+                    self.read()
+        self.source.assert_not_called()
+
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)

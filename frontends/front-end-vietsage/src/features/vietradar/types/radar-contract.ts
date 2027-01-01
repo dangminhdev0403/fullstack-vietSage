@@ -7,10 +7,12 @@ export type RadarCommand =
 export type RadarFilters = {
   q: string;
   market: string;
-  status: string;
+  businessStatus: string;
+  firstSeenFrom: string;
+  firstSeenTo: string;
   batchId: string;
   page: number;
   limit: number;
 };
-export type RadarScope = { userId: string; role: string; canManage: boolean };
+export type RadarScope = { userId: string; role: string; canManage?: boolean };
 export type RadarChange = { id: string; body: RadarCommand };

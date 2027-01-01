@@ -21068,6 +21068,39 @@
             }
           },
           {
+            "name": "firstSeenTo",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "firstSeenFrom",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "businessStatus",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "OPERATIONAL",
+                "FUTURE_OPENING",
+                "CLOSED_TEMPORARILY",
+                "CLOSED_PERMANENTLY",
+                "UNKNOWN"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "name": "status",
             "required": false,
             "in": "query",
@@ -30900,6 +30933,11 @@
             "type": "string",
             "nullable": true
           },
+          "businessStatus": {
+            "type": "string",
+            "nullable": true,
+            "description": "Trạng thái hoạt động của cơ sở"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -30943,6 +30981,7 @@
           "firstSeen",
           "roomCount",
           "roomCountSourceUrl",
+          "businessStatus",
           "status",
           "assigneeId",
           "assigneeName",

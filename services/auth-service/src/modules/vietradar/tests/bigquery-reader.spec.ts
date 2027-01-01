@@ -109,6 +109,7 @@ describe("VietRadarBigQueryReader", () => {
           firstSeen: "2026-11-01",
           roomCount: null,
           roomCountSourceUrl: null,
+          businessStatus: null,
         },
         {
           overtureId: "b",
@@ -120,6 +121,7 @@ describe("VietRadarBigQueryReader", () => {
           firstSeen: "2026-11-18",
           roomCount: 35,
           roomCountSourceUrl: "https://example.org/rooms",
+          businessStatus: null,
         },
       ],
     });
@@ -155,9 +157,18 @@ describe("VietRadarBigQueryReader", () => {
   });
 
   it("does not issue requests when disabled", async () => {
+    delete process.env.VIETRADAR_INGEST_ENABLED;
     delete process.env.VIETRADAR_BQ_DATASET;
     delete process.env.VIETRADAR_BQ_CREDENTIALS_FILE;
     await expect(reader.readLatest()).resolves.toBeNull();
+    expect(http).not.toHaveBeenCalled();
+  });
+
+  it("reports missing configuration when ingestion is explicitly enabled", async () => {
+    process.env.VIETRADAR_INGEST_ENABLED = "true";
+    delete process.env.VIETRADAR_BQ_DATASET;
+    delete process.env.VIETRADAR_BQ_CREDENTIALS_FILE;
+    await expect(reader.readLatest()).rejects.toThrow("VIETRADAR_BIGQUERY_CONFIG");
     expect(http).not.toHaveBeenCalled();
   });
 

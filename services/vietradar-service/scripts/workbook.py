@@ -8,22 +8,24 @@ import xlsxwriter
 
 
 COLUMNS = [
-    ("market", "Khu vực", 18),
+    ("radar_id", "Mã VR", 14),
     ("hotel_name", "Tên cơ sở", 44),
-    ("address", "Địa chỉ", 55),
+    ("market", "Khu vực", 18),
+    ("business_status", "Trạng thái", 22),
     ("phone", "Điện thoại", 23),
-    ("website", "Website", 39),
+    ("address", "Địa chỉ", 55),
     ("room_count", "Số phòng", 16),
-    ("category", "Loại hình", 21),
+    ("website", "Website", 39),
     ("first_seen", "Ghi nhận lần đầu", 24),
-    ("release", "Ngày bản quét", 21),
-    ("latitude", "Vĩ độ", 17),
-    ("longitude", "Kinh độ", 17),
-    ("room_count_source_url", "Nguồn số phòng", 45),
-    ("entity_keyword", "Từ khóa", 42),
-    ("matching_records", "Bản ghi khớp", 19),
-    ("overture_id", "Mã Overture", 47),
+    ("release", "Ngày phát hành", 21),
 ]
+
+BUSINESS_STATUS_LABELS = {
+    "OPERATIONAL": "Đang hoạt động",
+    "CLOSED_TEMPORARILY": "Tạm đóng",
+    "CLOSED_PERMANENTLY": "Đã đóng",
+    "FUTURE_OPENING": "Sắp khai trương",
+}
 
 
 def build(payload):
@@ -62,6 +64,11 @@ def build(payload):
                     sheet.write_datetime(i, j, date.fromisoformat(value[:10]), formats["date"])
                 elif field == "phone":
                     sheet.write_string(i, j, str(value), formats["text"])
+                elif field == "business_status":
+                    label = BUSINESS_STATUS_LABELS.get(str(value or "").strip().upper(), "Chưa xác định")
+                    sheet.write_string(i, j, label, formats["plain"])
+                elif field == "lead_status":
+                    sheet.write_string(i, j, {"NEW": "Chưa nhận", "CLAIMED": "Đã nhận", "CALLED": "Đã gọi"}.get(str(value), str(value)), formats["plain"])
                 elif isinstance(value, str):
                     sheet.write_string(i, j, value, formats["plain"])
                 else:

@@ -1,19 +1,41 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, OnApplicationBootstrap, Optional } from "@nestjs/common";
 import { Cron } from "@nestjs/schedule";
 import { ZaloNotificationService } from "../../notifications/notifications-public";
 import { digest, salesOrigin } from "../domain/digest";
 import { VietRadarBatchRepository } from "../infrastructure/batch.repository";
 import { VietRadarBigQueryReader } from "../infrastructure/bigquery-reader";
+import { VietRadarSyncService } from "./radar-sync.service";
 
 @Injectable()
-export class VietRadarScheduler {
+export class VietRadarScheduler implements OnApplicationBootstrap {
   private readonly logger = new Logger(VietRadarScheduler.name);
 
   constructor(
     private readonly source: VietRadarBigQueryReader,
     private readonly batches: VietRadarBatchRepository,
     private readonly zalo: ZaloNotificationService,
+    @Optional() private readonly sync?: VietRadarSyncService,
   ) {}
+
+  onApplicationBootstrap() {
+    if (process.env.JEST_WORKER_ID || process.env.VIETRADAR_SERVICE_SYNC_ENABLED === "false") {
+      return;
+    }
+    const timer = setTimeout(() => {
+      void this.sync?.ensureFresh(true);
+    }, 1500);
+    timer.unref?.();
+  }
+
+  @Cron("30 */2 * * * *", {
+    name: "vietradar-service-sync",
+    timeZone: "Asia/Ho_Chi_Minh",
+    waitForCompletion: true,
+  })
+  async syncFromBotService() {
+    if (process.env.VIETRADAR_SERVICE_SYNC_ENABLED === "false") return;
+    await this.sync?.ensureFresh(true);
+  }
 
   @Cron("0 5 * * * *", {
     name: "vietradar-ingest",

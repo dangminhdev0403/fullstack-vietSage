@@ -1,4 +1,5 @@
-import { help, expand, acceptsPageNumber } from './menu.mjs';
+import { help, expand, acceptsPageNumber, menuMarker } from './menu.mjs';
+import { businessStatusLabel } from './excel.mjs';
 
 const MARKETS = new Map([
   ['ha noi', 'Hà Nội'],
@@ -131,8 +132,8 @@ function clean(value, limit = 150) {
   return text.length > limit ? text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : text;
 }
 
-const noData = 'VietRadar chưa có dữ liệu phát hành.';
-const firstSeen = '“Mới” tính theo lần đầu GERS ghi nhận trong tháng phát hành. Ngày khai trương chưa được xác minh.';
+const noData = 'Danh bạ VietRadar đang chờ đồng bộ BigQuery.';
+const firstSeen = 'Lịch sử GERS là dữ liệu bổ sung; chưa đủ dữ liệu để xác định hồ sơ mới theo kỳ.';
 
 export function displayDate(value) {
   return String(value ?? '').replace(/^(\d{4})-(\d{2})-(\d{2})(?:\.\d+)?/, '$3/$2/$1');
@@ -153,12 +154,34 @@ export function renderDigest({ release, stats = [] }, provider) {
         (s.verified ? ' · ' + s.fresh + ' mới · ' + (s.qualified ?? 0) + ' đạt' : ''),
     ),
     verified
-      ? 'Mới tháng này · ' + sum('fresh') + ' trong ' + verified + ' hồ sơ có ngày ghi nhận'
-      : 'Chưa có ngày ghi nhận để xác định số cơ sở mới.',
+      ? 'Có dữ liệu lịch sử · ' + sum('fresh') + ' hồ sơ có ngày ghi nhận'
+      : 'Danh bạ liên hệ đã sẵn sàng; lịch sử GERS chưa được nạp.',
     ...(verified ? ['Qua sàng lọc cho Sales · ' + sum('qualified'), firstSeen] : []),
     'Xem hồ sơ mới · ' + mention(provider) + '/moi',
     'Hướng dẫn · ' + mention(provider) + '/menu',
   ]);
+}
+
+export function renderReleaseNotice({ release, stats = [] }, provider) {
+  if (!release) return noData;
+  const sum = (key) => stats.reduce((n, row) => n + (row[key] ?? 0), 0);
+  const totalLeads = sum('contactable') || sum('total');
+  const period = /^(\d{4})-(\d{2})/.exec(release);
+  const periodLabel = period ? `Kỳ T${Number(period[2])}/${period[1]} · ` : '';
+  const actionHint =
+    provider === 'zalo'
+      ? 'Gọi lại bot để lấy Excel · @Bot Vietsage hoặc @Bot Vietsage /all'
+      : 'Bấm chọn khu vực bên dưới hoặc gọi /all để tải Excel mới nhất.';
+  return (
+    menuMarker +
+    cleanLines([
+      'VietRadar · Đã cập nhật dữ liệu mới (' + periodLabel + displayDate(release) + ')',
+      totalLeads + ' khách sạn có thông tin liên hệ · ' + stats.length + ' thị trường',
+      ...stats.map((s) => clean(s.market) + ' · ' + (s.contactable ?? s.total)),
+      sum('phones') + ' có SĐT · ' + sum('websites') + ' có website · ' + sum('rooms') + ' có số phòng',
+      actionHint,
+    ])
+  );
 }
 
 function cleanLines(lines) {
@@ -169,10 +192,10 @@ function cleanLines(lines) {
 }
 
 function detail(row) {
-  const status = { NEW: 'Chưa nhận', CLAIMED: 'Đã nhận', CALLED: 'Đã gọi' };
   return [
     clean(row.radar_id, 20) + ' · ' + clean(row.hotel_name),
     'Thị trường · ' + clean(row.market, 40),
+    'Trạng thái · ' + businessStatusLabel(row.business_status),
     'Loại · ' + clean(row.category, 70),
     'Địa chỉ · ' + clean(row.address, 180),
     'SĐT · ' + clean(row.phone, 70),
@@ -185,8 +208,6 @@ function detail(row) {
     'Mã Overture · ' + clean(row.overture_id, 80),
     'Bản ghi khớp · ' + clean(row.matching_records, 20),
     'GERS ghi nhận lần đầu · ' + displayDate(clean(row.first_seen, 10)),
-    'Trạng thái · ' + (status[row.status] ?? ''),
-    'Phụ trách · ' + clean(row.assignee, 70),
   ];
 }
 
@@ -213,7 +234,7 @@ export function renderReply(command, result = {}, { provider, input, actor } = {
   const prefix = mention(provider);
   const hint = (label, action) => label + ' · ' + prefix + action;
   const go = page => pageCommand(input, command, page);
-  if (command.type === 'help') return help(prefix);
+  if (command.type === 'help') return menuMarker + help(prefix);
   if (result.error) return cleanLines([result.error, command.type === 'called' && result.error.includes('cần nhận')
     ? hint('Nhận phụ trách', '/nhan ' + command.id) : hint('Hướng dẫn', '/menu')]);
   if (command.type === 'stats') return renderDigest(result, provider);
@@ -226,10 +247,7 @@ export function renderReply(command, result = {}, { provider, input, actor } = {
     if (command.type === 'called') lines.push('Đã ghi nhận cuộc gọi cho ' + command.id + '.');
     const row = rows[0];
     lines.push(...detail(row));
-    if (row.status === 'NEW') lines.push(hint('Nhận phụ trách', '/nhan ' + command.id));
-    else if (row.status === 'CLAIMED' && actor && row.assignee === actor)
-      lines.push(hint('Đánh dấu đã gọi', '/dagoi ' + command.id));
-    lines.push(hint('Hồ sơ của tôi', '/cuatoi'));
+    lines.push(hint('Hướng dẫn', '/menu'));
     return cleanLines(lines);
   }
   if (command.type === 'new') lines.push('Hồ sơ đã qua sàng lọc cho Sales', firstSeen);

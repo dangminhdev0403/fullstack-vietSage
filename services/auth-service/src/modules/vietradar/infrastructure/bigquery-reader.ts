@@ -41,10 +41,13 @@ function toRadarRow(row: z.infer<typeof hotel>) {
     firstSeen: row.first_seen,
     roomCount: row.room_count,
     roomCountSourceUrl: row.room_count_source_url,
+    businessStatus: null,
   };
 }
 
-export type RadarRow = ReturnType<typeof toRadarRow>;
+export type RadarRow = Omit<ReturnType<typeof toRadarRow>, "businessStatus"> & {
+  businessStatus?: string | null;
+};
 
 async function request(url: string, init: RequestInit): Promise<unknown> {
   const response = await fetch(url, { ...init, redirect: "error" });
@@ -143,7 +146,7 @@ export class VietRadarBigQueryReader {
   ): Promise<{ release: string; jobId: string; rows: RadarRow[] } | null> {
     const dataset = process.env.VIETRADAR_BQ_DATASET?.trim();
     const file = process.env.VIETRADAR_BQ_CREDENTIALS_FILE?.trim();
-    if (!dataset && !file) return null;
+    if (!dataset && !file && process.env.VIETRADAR_INGEST_ENABLED !== "true") return null;
     if (!dataset || !/^[A-Za-z0-9_]{1,1024}$/.test(dataset) || !file) {
       throw new Error("VIETRADAR_BIGQUERY_CONFIG");
     }

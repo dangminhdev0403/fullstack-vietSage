@@ -18,6 +18,7 @@ import { RequirePermission } from "../../../shared/decorators/require-permission
 import type { RequestWithAuthenticatedUser } from "../../../shared/security";
 import { VietRadarSalesService } from "../application/sales.service";
 import {
+  businessStatusFilterSchema,
   salesIdSchema,
   salesMutationSchema,
   salesQuerySchema,
@@ -40,6 +41,9 @@ export class VietRadarSalesController {
   @ApiQuery({ name: "q", required: false, schema: { type: "string", maxLength: 120 } })
   @ApiQuery({ name: "market", required: false, schema: { type: "string", maxLength: 120 } })
   @ApiQuery({ name: "status", required: false, enum: salesStatusSchema.options })
+  @ApiQuery({ name: "businessStatus", required: false, enum: businessStatusFilterSchema.options })
+  @ApiQuery({ name: "firstSeenFrom", required: false, schema: { type: "string", format: "date" } })
+  @ApiQuery({ name: "firstSeenTo", required: false, schema: { type: "string", format: "date" } })
   @ApiQuery({
     name: "batchId",
     required: false,
