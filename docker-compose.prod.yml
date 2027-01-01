@@ -124,6 +124,7 @@ services:
       HTTP_HEADERS_TIMEOUT_MS: "10000"
       HTTP_KEEP_ALIVE_TIMEOUT_MS: "5000"
       MEDIA_LOCAL_DIR: "/app/uploads"
+      VIETRADAR_SERVICE_URL: "http://vietradar:8097"
     volumes:
       - "./secrets/production/google-service-account.json:/run/secrets/google-service-account.json:ro"
       - vietsage_media_data:/app/uploads
@@ -182,6 +183,48 @@ services:
       retries: 12
     networks:
       - ocr
+
+  vietradar:
+    image: "${VIETRADAR_IMAGE:-vietsage-vietradar:prod}"
+    build:
+      context: ./services/vietradar-service
+      dockerfile: Dockerfile
+    container_name: vietsage-vietradar
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1.0"
+    pids_limit: 128
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+    env_file:
+      - ./secrets/production/vietradar.env
+    environment:
+      NODE_ENV: production
+      RADAR_BIND: "0.0.0.0"
+      RADAR_PORT: "8097"
+    volumes:
+      - "./secrets/production/google-service-account.json:/run/secrets/google-service-account.json:ro"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8097/health',{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks:
+      - backend
+      - radar-egress
 
   n8n:
     image: "${N8N_IMAGE:-n8nio/n8n:2.40.7}"
@@ -363,6 +406,7 @@ networks:
   automation:
     internal: true
   n8n-egress:
+  radar-egress:
 
 secrets:
   frontend_build_auth:
