@@ -316,7 +316,7 @@ jobs:
           if [ "$SERVICES" = "none" ]; then
             BUILT_SERVICES=()
           elif [ "$SERVICES" = "all" ]; then
-            BUILT_SERVICES=("auth-service" "open-mrz" "frontend")
+            BUILT_SERVICES=("auth-service" "open-mrz" "vietradar" "frontend")
           elif [ "$SERVICES" = "auto" ]; then
             if [ "$PREV_COMMIT" != "$RESOLVED_SHA" ]; then
               CHANGED_FILES="$(git diff --name-only "$PREV_COMMIT" "$RESOLVED_SHA" || true)"
@@ -326,6 +326,9 @@ jobs:
               fi
               if printf '%s\n' "$RUNTIME_CHANGED_FILES" | grep -Eq '^(tools/open-mrz/|docker-compose\.prod\.yml$)'; then
                 BUILT_SERVICES+=("open-mrz")
+              fi
+              if printf '%s\n' "$RUNTIME_CHANGED_FILES" | grep -Eq '^(services/vietradar-service/|docker-compose\.prod\.yml$)'; then
+                BUILT_SERVICES+=("vietradar")
               fi
               if printf '%s\n' "$RUNTIME_CHANGED_FILES" | grep -Eq '^(frontends/front-end-vietsage/|shared/api-contract/|docker-compose\.prod\.yml$)'; then
                 BUILT_SERVICES+=("frontend")
@@ -436,6 +439,25 @@ jobs:
             org.opencontainers.image.revision=${{ steps.vps_precheck.outputs.target_sha }}
           cache-from: type=gha,scope=prod-open-mrz
           cache-to: type=gha,mode=max,scope=prod-open-mrz
+
+      - name: Build and push vietradar image
+        id: build_vietradar
+        if: >-
+          steps.meta.outputs.use_ghcr == 'true' &&
+          contains(format(' {0} ', steps.vps_precheck.outputs.built_services), ' vietradar ')
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services/vietradar-service
+          file: ./services/vietradar-service/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image_registry }}/vietsage-vietradar:${{ steps.vps_precheck.outputs.target_sha }}
+            ${{ steps.meta.outputs.image_registry }}/vietsage-vietradar:prod
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.vps_precheck.outputs.target_sha }}
+          cache-from: type=gha,scope=prod-vietradar
+          cache-to: type=gha,mode=max,scope=prod-vietradar
 
       - name: Prepare ephemeral frontend build secret
         if: >-
@@ -628,6 +650,7 @@ jobs:
           GHCR_LOGIN_OUTCOME: ${{ steps.ghcr_login.outcome }}
           BUILD_AUTH_OUTCOME: ${{ steps.build_auth.outcome }}
           BUILD_MRZ_OUTCOME: ${{ steps.build_mrz.outcome }}
+          BUILD_VIETRADAR_OUTCOME: ${{ steps.build_vietradar.outcome }}
           BUILD_FRONTEND_OUTCOME: ${{ steps.build_frontend.outcome }}
           DEPLOY_RESULT: ${{ steps.vps_deploy.outputs.deploy_result }}
           DEPLOY_FAILED_STEP: ${{ steps.vps_deploy.outputs.failed_step }}
@@ -655,6 +678,9 @@ jobs:
             elif [ "$BUILD_MRZ_OUTCOME" = "failure" ]; then
               RESULT="FAILED_BUILD"
               FAILED_STEP="build-open-mrz"
+            elif [ "$BUILD_VIETRADAR_OUTCOME" = "failure" ]; then
+              RESULT="FAILED_BUILD"
+              FAILED_STEP="build-vietradar"
             elif [ "$BUILD_FRONTEND_OUTCOME" = "failure" ]; then
               RESULT="FAILED_BUILD"
               FAILED_STEP="build-frontend"
