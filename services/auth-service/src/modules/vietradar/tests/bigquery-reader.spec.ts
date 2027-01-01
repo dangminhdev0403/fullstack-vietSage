@@ -109,6 +109,7 @@ describe("VietRadarBigQueryReader", () => {
           firstSeen: "2026-11-01",
           roomCount: null,
           roomCountSourceUrl: null,
+          businessStatus: null,
         },
         {
           overtureId: "b",
@@ -120,6 +121,7 @@ describe("VietRadarBigQueryReader", () => {
           firstSeen: "2026-11-18",
           roomCount: 35,
           roomCountSourceUrl: "https://example.org/rooms",
+          businessStatus: null,
         },
       ],
     });

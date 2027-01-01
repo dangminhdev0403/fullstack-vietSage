@@ -62,7 +62,7 @@ Lệnh kiểm tra, đồng bộ một lần và thử bot nội bộ xem [README
 
 ## Chuyển kênh sau khi được duyệt VPS
 
-- Chạy bản đầy đủ với các kênh tắt. Sao lưu database, xác minh mã VR, đối soát tên và trường trống. Pilot bị chặn khi bật kênh. Database chưa có bản công bố vẫn có thể bật kênh để trả trạng thái chờ đồng bộ GERS; không trả danh sách giả.
+- Chạy bản đầy đủ với các kênh tắt. Sao lưu database, xác minh mã VR, đối soát tên và trường trống. Pilot bị chặn khi bật kênh. Khi chưa có lịch sử GERS, vẫn bật được danh bạ BigQuery để tìm lead; chỉ tính năng phân loại “mới” cần lịch sử này.
 - Kiểm tra scheduler legacy trong core không dùng cùng bot. Dừng trigger Apps Script, xác nhận không còn phiên polling hoặc webhook khác trước khi chuyển. Đổi token đã chia sẻ, dùng token riêng cho Radar. Không sao chép token vào mã nguồn. Đặt RADAR_CUTOVER=confirmed, giữ RADAR_ACTOR_SECRET ổn định và cấu hình VIETRADAR_ZALO_ENABLED, VIETRADAR_ZALO_TOKEN, VIETRADAR_ZALO_GROUP_ID hoặc ba biến tương ứng với TELEGRAM. Chỉ dùng nhóm sales đã duyệt. Mọi thành viên có thể nhận và cập nhật hồ sơ của chính họ. Danh tính hai nền tảng độc lập.
 - Dùng lệnh thống kê, tìm theo tên hoặc vùng, có số phòng, VR001, nhận VR001, đã gọi VR001, của tôi. Telegram dùng /stats hoặc gắn thẻ bot rồi nhập lệnh. Bot trả lời ngay khi xử lý. Bản mới nhập thành công xếp một báo cáo mỗi kênh đang bật, gửi từ 08:30 giờ Việt Nam. Không gửi bù lô nhập khi kênh tắt. Trạng thái REVIEW cần đối chiếu tin trên nhà cung cấp trước khi quyết định gửi lại.
 - Khôi phục bằng cách dừng container Radar trước, kiểm tra khóa và tin REVIEW, sau đó mới khôi phục tác vụ cũ nếu cần. Giữ nguyên database. Không để hai bộ nhận tin đồng thời.
@@ -82,10 +82,29 @@ Kiểm thử tích hợp dùng schema tạm riêng trong database Radar local v�
 
 `node --dns-result-order=ipv4first --env-file=secrets/docker/vietradar-server.env services/vietradar-service/scripts/prepare-bigquery.mjs --dry-run` kiểm tra kế hoạch; bỏ `--dry-run` chỉ sau khi được phép nạp dữ liệu và duyệt ngân sách. Đường này dành riêng dev (`NODE_ENV=development`), cần `VIETRADAR_DEV_BUDGET_ID`, thời hạn ISO UTC `VIETRADAR_DEV_BUDGET_EXPIRES_AT`, giới hạn tối đa 5 GiB/job và 10 GiB/đợt. Giữ ngân sách trong PostgreSQL trước khi submit; job không rõ kết quả giữ nguyên khoản dự phòng. Không tự tăng giới hạn khi BigQuery từ chối. Luồng legacy truy vấn OSM ở trên vẫn có cổng quota riêng, không dùng cho khôi phục dev này.
 
-Khách sạn được lọc trực tiếp từ Places bằng sáu vùng trong `catalog.sql`. Tọa độ được đối soát với vùng lãnh thổ Overture chính thức cùng release; không tìm kiếm web để điền thông tin khách sạn. Registry GERS chính thức được đối chiếu đúng ID, nạp vào `gers_registry_<release>`, rồi JOIN và phân loại trong BigQuery. Số phòng không được suy đoán; đường dev không quét OSM nên để trống. Các bảng theo release là bất biến, không ghi đè dữ liệu đã có.
+Khách sạn được lọc trực tiếp từ Places bằng sáu vùng trong `catalog.sql`. Tọa độ được đối soát trong BigQuery với division_area chính thức cùng release, gồm đất/lãnh hải Việt Nam và loại phần Campuchia; không tìm kiếm web để điền thông tin khách sạn. Registry GERS là nguồn bổ sung tùy chọn cho lịch sử ghi nhận, không phải dependency của danh bạ lead. Số phòng không được suy đoán; đường dev không quét OSM nên để trống. Các bảng theo release là bất biến, không ghi đè dữ liệu đã có.
 
-`/all current` dùng tháng hiện tại theo Asia/Ho_Chi_Minh. `/hoian t11/2026` chọn đúng tháng; `/all t11/2026-t1/2027` chọn khoảng xuyên năm. Dạng cũ `t11` tiếp tục từ tháng 11 đến kỳ mới nhất trong cùng năm. Xuất Excel chỉ gồm GERS first_seen trong kỳ, đã đối soát, trên đất Việt Nam và đạt bộ lọc Sales. Chọn bản mới nhất mỗi tháng; thiếu bất kỳ tháng nào thì chặn toàn khoảng, không trả kết quả một phần. Kỳ thiếu: “Dữ liệu kỳ ... chưa được công bố trong VietRadar.” Có release nhưng chưa đối soát: “Dữ liệu GERS kỳ ... đang chờ đồng bộ và đối soát.” Đây không phải xác nhận ngày khai trương.
+`/all current` dùng tháng hiện tại theo Asia/Ho_Chi_Minh. `/hoian t11/2026` chọn đúng tháng; `/all t11/2026-t1/2027` chọn khoảng xuyên năm. Dạng cũ `t11` tiếp tục từ tháng 11 đến kỳ mới nhất trong cùng năm. Xuất Excel lấy danh bạ khách sạn có ít nhất một trường liên hệ (điện thoại, website hoặc địa chỉ) từ BigQuery; GERS chỉ bổ sung lịch sử “mới” khi có. Chọn bản mới nhất mỗi tháng; thiếu bất kỳ tháng nào thì chặn toàn khoảng, không trả kết quả một phần. Kỳ thiếu: “Dữ liệu kỳ ... chưa được công bố trong VietRadar.”
 
-Hiện trạng phiên khôi phục 01/01/2027: dataset dev và quyền tối thiểu đã tạo theo phê duyệt; hai job Places bị chặn bởi maximumBytesBilled 5 GiB/job trước khi trả dữ liệu. Chưa nạp Places/GERS, chưa công bố release. Người dùng chọn dừng nạp thêm, chỉ bật hai bot dev trả trạng thái chờ đồng bộ. Tự động sync phải giữ false cho tới quyết định tiếp theo.
+Hiện trạng phiên khôi phục 01/01/2027: dataset dev đã có catalog Places và release `2026-12-16.0`; hai bot có thể phục vụ danh bạ lead ngay cả khi GERS chưa nạp. GERS được giữ là luồng bổ sung cho lịch sử “mới”. Tự động sync vẫn giữ false cho tới khi có lịch vận hành riêng.
 
 Đường gửi tin ngắn dùng HTTPS keep-alive IPv4 riêng, tách khỏi kết nối long-poll, deadline 20 giây. Lỗi gửi có mã an toàn, không ghi token/URL nhà cung cấp. Tin không nhận được xác nhận vẫn ở REVIEW; không tự retry để tránh trùng. Khi khôi phục, phải xem nhóm thật trước khi xử lý từng tin REVIEW. Phiên dev đã xác minh trực tiếp trong Brave: lệnh current được cả hai bot trả trạng thái kỳ T1/2027 chưa công bố.
+
+### Phê duyệt bỏ trần cho đợt đo dev
+
+Chỉ khi người vận hành đã duyệt bỏ trần byte, đặt `VIETRADAR_DEV_QUERY_MODE=estimate`, giữ mã đợt và thời hạn phê duyệt. Chế độ này dry-run trước nhưng không gửi `maximumBytesBilled` và không áp trần 5/10 GiB. Ghi ước tính trước job, thay bằng `totalBytesBilled` Google trả về khi hoàn tất; lưu cả `totalBytesProcessed`. Đây không phải số tiền hóa đơn cuối cùng. `bounded` vẫn là mặc định cho các phiên chưa được duyệt bỏ trần.
+
+GERS lookup hỗ trợ `RADAR_GERS_WORKERS=1..32` (mặc định 8). Chỉ tăng để giảm thời gian chờ range request; không thay điều kiện exact-ID, ETag, kiểm tra release và checksum cache. Các partition hoàn tất được lưu để tiếp tục khi gián đoạn.
+
+### Auto-Sync BigQuery gọn, thông báo tức thì và đồng bộ 2 chiều VietRadar-VietSage
+
+- **Cửa sổ Auto-Sync BigQuery gọn (`VIETRADAR_SYNC_ENABLED=true`, `VIETRADAR_AUTO_BIGQUERY=true`):**
+  - Sau `06:00` (`Asia/Ho_Chi_Minh`), worker chỉ kiểm tra metadata `labels.release` của bảng `bigquery-public-data.overture_maps.place` (**0 byte tính phí**) trong cửa sổ phát hành hàng tháng của Overture/CARTO (**ngày 15–31 hàng tháng**, cộng **Thứ Hai & Thứ Năm** ở nửa đầu tháng hoặc ngay khi kho chưa có bản BigQuery nào).
+  - Nếu `release` không đổi so với bản đã công bố, tiến trình dừng ngay (**0 byte, không tạo job SQL**).
+  - Chỉ khi phát hiện `release` mới (và `division_area` khớp cùng `release`), hệ thống tự chạy đúng **1 job SQL duy nhất** (mặc định trần thanh toán thực tế `VIETRADAR_AUTO_MAX_BYTES_PER_JOB = 2 GiB`, ngân sách tháng `10 GiB`), lưu bảng bất biến `catalog_<release>` và công bố sang `vietsage_radar`.
+- **Thông báo tức thì lên 2 Bot sau khi quét xong:**
+  - Ngay khi bản mới được công bố, hàng đợi `deliveries` phát thông báo tức thì (không giữ chờ tới `08:30`) kèm tổng số khách sạn có liên hệ theo từng thị trường; trên Telegram đính kèm sẵn bàn phím chọn khu vực để người dùng bấm tải Excel ngay, trên Zalo hướng dẫn gọi lại `@Bot Vietsage /all`.
+- **Đồng bộ tự động danh bạ quét sang VietRadar-VietSage (`services/auth-service`):**
+  - `vietradar-service` cung cấp `GET /v1/sync-leads` (xác thực `Bearer RADAR_API_TOKEN`) kèm trường `business_status`.
+  - `VietRadarSyncService` trong `auth-service` tự động nạp danh bạ khách sạn có liên hệ (`14.631` hồ sơ ở bản `2026-12-16.0`) vào `VietRadarBatch` / `VietRadarLead` khi khởi động, theo lịch nền 2 phút/lần và khi làm mới trang **VietSage Admin -> VietRadar**, giữ `destinationHash = null` để tránh gửi trùng bot.
+  - Màn hình Web chỉ hiển thị danh bạ khách sạn quét từ BigQuery và cột/bộ lọc **Trạng thái** (`businessStatus`: `Đang hoạt động`, `Sắp khai trương`, `Tạm đóng`, `Đã đóng`, `Chưa xác định`), không dùng luồng gán phụ trách CRM.

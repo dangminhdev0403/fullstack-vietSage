@@ -19,6 +19,13 @@ export function replyRequest(url,options,send=request) {
     req.end(options.body);
   });
 }
-export function providerFetch(url,options) {
-  return new URL(url).pathname.endsWith('/sendMessage')?replyRequest(url,options):fetch(url,options);
+export async function providerFetch(url,options,send=request) {
+  const method=new URL(url).pathname.split('/').pop();
+  if(method==='sendMessage')return replyRequest(url,options,send);
+  if(['sendFile','sendDocument'].includes(method)) {
+    const upload=new Request(url,options);
+    const body=Buffer.from(await upload.arrayBuffer());
+    return replyRequest(url,{...options,headers:Object.fromEntries(upload.headers),body},send);
+  }
+  return fetch(url,options);
 }

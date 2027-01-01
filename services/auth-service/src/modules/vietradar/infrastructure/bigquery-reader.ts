@@ -41,10 +41,13 @@ function toRadarRow(row: z.infer<typeof hotel>) {
     firstSeen: row.first_seen,
     roomCount: row.room_count,
     roomCountSourceUrl: row.room_count_source_url,
+    businessStatus: null,
   };
 }
 
-export type RadarRow = ReturnType<typeof toRadarRow>;
+export type RadarRow = Omit<ReturnType<typeof toRadarRow>, "businessStatus"> & {
+  businessStatus?: string | null;
+};
 
 async function request(url: string, init: RequestInit): Promise<unknown> {
   const response = await fetch(url, { ...init, redirect: "error" });

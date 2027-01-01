@@ -1,9 +1,8 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { HttpError } from "@/core/http/http-error";
 import { radarResource } from "../resources/radar-resource";
 import type { RadarFilters, RadarScope } from "../types/radar-contract";
 
@@ -14,10 +13,13 @@ export function useRadar(scope: RadarScope, batchId: string) {
     batchId,
     q: "",
     market: "",
-    status: "",
+    businessStatus: "",
+    firstSeenFrom: "",
+    firstSeenTo: "",
     page: 1,
     limit: 25,
   });
+
   useEffect(() => {
     const q = search.trim();
     if (q === filters.q) return;
@@ -32,27 +34,23 @@ export function useRadar(scope: RadarScope, batchId: string) {
     enabled: Boolean(scope.userId),
     placeholderData: keepPreviousData,
   });
-  const change = useMutation(
-    resource.mutations.change.options({
-      onError: ({ error, client, cache }) => {
-        if (
-          error instanceof HttpError &&
-          [403, 404, 409].includes(error.status)
-        ) {
-          return cache.queries.leads.invalidateAll(client);
-        }
-      },
-    }),
-  );
 
   return {
     search,
     setSearch,
     filters,
     leads,
-    change,
     filter: (
-      values: Partial<Pick<RadarFilters, "market" | "status" | "limit">>,
+      values: Partial<
+        Pick<
+          RadarFilters,
+          | "market"
+          | "businessStatus"
+          | "firstSeenFrom"
+          | "firstSeenTo"
+          | "limit"
+        >
+      >,
     ) =>
       setFilters((current) => ({
         ...current,
@@ -60,6 +58,18 @@ export function useRadar(scope: RadarScope, batchId: string) {
         q: search.trim(),
         page: 1,
       })),
+    resetFilters: () => {
+      setSearch("");
+      setFilters((current) => ({
+        ...current,
+        q: "",
+        market: "",
+        businessStatus: "",
+        firstSeenFrom: "",
+        firstSeenTo: "",
+        page: 1,
+      }));
+    },
     goToPage: (page: number) => setFilters((current) => ({ ...current, page })),
   };
 }

@@ -17,9 +17,12 @@ test('current uses Vietnam calendar and never falls back to the previous release
  assert.match(p.error,/T1\/2027 chưa được công bố/);
  assert.equal(resolvePeriod(parsePeriod('tháng này'),rows,new Date('2026-12-31T17:01:00Z')).startDate,'2027-01-01');
 });
-test('pilot, missing GERS and missing months block the entire range',()=>{
- for(const change of [{pilot:true},{gers_ready:false},{source:'legacy'}])
-  assert.match(resolvePeriod(parsePeriod('t11/2026-t12/2026'),[rows[1],{...rows[2],...change}]).error,/chờ đồng bộ và đối soát/);
+test('pilot and non-BigQuery releases block, while catalog-only BigQuery releases remain selectable',()=>{
+ for(const change of [{pilot:true},{source:'legacy'}])
+  assert.match(resolvePeriod(parsePeriod('t11/2026-t12/2026'),[rows[1],{...rows[2],...change}]).error,/chưa sẵn sàng/);
+ const catalogOnly=resolvePeriod(parsePeriod('t11/2026-t12/2026'),[rows[1],{...rows[2],gers_ready:false}]);
+ assert.equal(catalogOnly.error,undefined);
+ assert.deepEqual(catalogOnly.releases.map(r=>r.release),['2026-11-18.0','2026-12-16.0']);
  assert.match(resolvePeriod(parsePeriod('t11/2026-t1/2027'),[rows[0],rows[2]]).error,/T12\/2026 chưa được công bố/);
 });
 test('empty catalog can answer current and explicit requests without claiming zero hotels',async()=>{

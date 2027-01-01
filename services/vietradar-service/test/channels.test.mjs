@@ -105,7 +105,7 @@ test('Telegram advances past ignored updates and only accepts group commands for
     requests.map((r) => r.url.split('/').pop()),
     ['getUpdates', 'getMe'],
   );
-  assert.deepEqual(requests[0].body, { timeout: 25, allowed_updates: ['message'], offset: 1 });
+  assert.deepEqual(requests[0].body, { timeout: 25, allowed_updates: ['message', 'callback_query'], offset: 1 });
   await assert.rejects(channel.poll({ startedAt, offset: '-2' }));
 });
 
@@ -125,6 +125,21 @@ test('send uses fixed group, plain text, bounded requests and requires acknowled
     await assert.rejects(channel.send('hello'), /unconfirmed/);
     assert.equal(requests.length, 2);
   }
+});
+
+test('mention alone opens a menu and Telegram buttons become commands', async () => {
+  const { channel, requests } = mock(telegram,
+    [{ update_id: 22, callback_query: {
+      id: 'callback-1',
+      from: { id: 42, is_bot: false },
+      message: { chat: { type: 'supergroup', id: -100123 }, date: startedAt / 1000 },
+      data: '/hoian',
+    } }], true, { message_id: 9 });
+  const mention = await channel.poll({ startedAt });
+  assert.deepEqual(mention.events, [{ id: 'callback-1', sender: '42', text: '/hoian' }]);
+  assert.equal(requests[1].url.endsWith('/answerCallbackQuery'), true);
+  await channel.send('__VIETRADAR_MENU__\nHướng dẫn');
+  assert.deepEqual(requests[2].body, { chat_id: '-100123', text: '__VIETRADAR_MENU__\nHướng dẫn' });
 });
 
 test('network and provider failures never reveal URLs or response text', async () => {

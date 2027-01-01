@@ -8,6 +8,18 @@ export const markets = new Map([
 ]);
 export const marker = 'EXCEL:';
 
+export const BUSINESS_STATUS_LABELS = Object.freeze({
+  OPERATIONAL: 'Đang hoạt động',
+  CLOSED_TEMPORARILY: 'Tạm đóng',
+  CLOSED_PERMANENTLY: 'Đã đóng',
+  FUTURE_OPENING: 'Sắp khai trương',
+});
+
+export function businessStatusLabel(value) {
+  const key = String(value ?? '').trim().toUpperCase();
+  return BUSINESS_STATUS_LABELS[key] ?? 'Chưa xác định';
+}
+
 export function parseExport(text) {
   const match = text?.trim().toLowerCase().match(/^\/([a-z]+)(?:\s+(.+))?$/);
   if (!match || !markets.has(match[1])) return null;
@@ -33,11 +45,11 @@ export async function report(db, job) {
   if (!markets.has(key)) throw Error('Unknown market');
   const market = markets.get(key);
   const { rows } = await db.query(
-    "SELECT c.market,c.hotel_name,c.address,c.phone,c.website,c.room_count,c.category," +
-    "to_char(c.first_seen,'YYYY-MM-DD') AS first_seen,c.release,c.latitude,c.longitude," +
-    "c.room_count_source_url,c.entity_keyword,c.matching_records,c.overture_id,c.sales_decision,c.geo_status " +
-    'FROM catalog c WHERE c.release=ANY($1::text[]) ' +
-    "AND ($2::text IS NULL OR c.market=$2) AND c.first_seen >= $3::date AND c.first_seen < ($4::date + interval '1 month') " +
+    "SELECT h.radar_id,c.overture_id,c.market,c.hotel_name,c.address,c.phone,c.website,c.room_count," +
+    "to_char(c.first_seen,'YYYY-MM-DD') AS first_seen,c.release,h.status AS lead_status,c.business_status," +
+    "c.sales_decision,c.geo_status " +
+    "FROM catalog c JOIN hotels h USING(overture_id) WHERE c.release=ANY($1::text[]) AND c.category='hotel' " +
+    "AND ($2::text IS NULL OR c.market=$2) AND (c.first_seen IS NULL OR (c.first_seen >= $3::date AND c.first_seen < ($4::date + interval '1 month'))) " +
     'ORDER BY c.release DESC,c.market,c.hotel_name,c.overture_id', [releases.map(r => r.release),market,startDate,endDate]);
   const unique = new Map();
   for (const row of rows) {
@@ -53,13 +65,21 @@ export async function report(db, job) {
     }
   }
   // Apply the latest decision after merging, so an older sample cannot revive a duplicate.
+  const pendingGers = releases.some(r => r.gers_ready !== true);
   const results = [...unique.values()]
-    .filter(row => row.sales_decision === 'KEEP' && row.geo_status === 'LAND' && (!rooms || row.room_count >= rooms))
-    .map(({sales_decision, geo_status, ...place}) => place);
+    .filter(row => (pendingGers || (row.sales_decision === 'KEEP' && row.geo_status === 'LAND')) &&
+      (!rooms || row.room_count >= rooms) &&
+      [row.phone, row.website, row.address].some(value => value != null && String(value).trim() !== ''))
+    .map(({sales_decision, geo_status, business_status, overture_id, ...place}) => ({
+      ...place,
+      business_status: businessStatusLabel(business_status),
+    }));
   const collator = new Intl.Collator('vi', {numeric:true});
   results.sort((a,b) => collator.compare(a.market,b.market) || collator.compare(a.hotel_name,b.hotel_name));
-  const note='Mới tính theo lần đầu GERS ghi nhận trong kỳ; ngày khai trương chưa được xác minh. Nguồn: Overture Places và GERS, đối soát qua BigQuery.';
-  const title=(market||'6 thị trường')+' · '+period+(rooms?' · từ '+rooms+' phòng':'');
+  const note=pendingGers
+    ? 'Danh bạ liên hệ từ BigQuery; GERS là dữ liệu bổ sung và không bắt buộc để tìm lead.'
+    : 'Danh bạ liên hệ từ BigQuery; GERS bổ sung lịch sử ghi nhận khi có dữ liệu.';
+  const title='VietRadar · '+(market||'6 thị trường')+' · '+period+(rooms?' · từ '+rooms+' phòng':'');
   const filename='VietRadar_'+key+'_'+startDate.slice(0,7)+'_'+endDate.slice(0,7)+(rooms?'_'+rooms+'p':'')+'.xlsx';
   return { title, note, filename, rows:results };
 }

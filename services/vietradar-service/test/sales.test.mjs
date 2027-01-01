@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseCommand, renderReply, renderDigest } from '../src/sales.mjs';
+import { parseCommand, renderReply, renderDigest, renderReleaseNotice } from '../src/sales.mjs';
+import { menuMarker } from '../src/menu.mjs';
 
 const release = '2026-11-18.0';
 const row = {
@@ -40,9 +41,9 @@ test('ignores unrelated group chat and never mutates records from ambiguous mess
   }
   assert.equal(parseCommand('@Bot Vietsage nhận VR001 hay VR002').type, 'help');
   assert.equal(parseCommand('@Bot Vietsage thống kê').type, 'stats');
-  assert.match(
+  assert.doesNotMatch(
     renderReply(parseCommand('@Bot Vietsage mới khai trương')),
-    /khai trương chưa được xác minh/,
+    /chỉ ghi nhận theo GERS|cần lịch sử GERS/,
   );
 });
 
@@ -94,11 +95,16 @@ test('normalizes searches and combines market, availability, room bounds and pag
 });
 
 test('detail contains all requested data, preserves zeros and leaves missing fields blank', () => {
-  const reply = renderReply(parseCommand('VR001'), { release, rows: [{ ...row, owner: 'PRIVATE' }] });
+  const reply = renderReply(parseCommand('VR001'), {
+    release,
+    rows: [{ ...row, business_status: 'OPERATIONAL', owner: 'PRIVATE' }],
+  });
   for (const [key, value] of Object.entries(row)) {
     if (key === 'first_seen') assert.ok(reply.includes('03/11/2026'));
-    else if (key !== 'status') assert.ok(reply.includes(String(value)), key);
+    else if (key !== 'status' && key !== 'assignee') assert.ok(reply.includes(String(value)), key);
   }
+  assert.ok(reply.includes('Trạng thái · Đang hoạt động'));
+  assert.doesNotMatch(reply, /Phụ trách|Nhận phụ trách/);
   assert.doesNotMatch(reply, /PRIVATE/);
   const empty = renderReply(parseCommand('VR001'), {
     release,
@@ -115,7 +121,7 @@ test('only confirms a successful claim or call', () => {
   );
   assert.match(
     renderReply(parseCommand('đã gọi VR001'), { release, rows: [{ ...row, status: 'CALLED' }] }),
-    /Đã gọi/,
+    /Đã ghi nhận cuộc gọi/,
   );
   assert.equal(
     renderReply(parseCommand('nhận VR001'), { error: 'Đã có người nhận.' }),
@@ -151,11 +157,11 @@ test('digest distinguishes unverified first_seen from a verified zero and dates 
   );
   assert.match(verified, /13 cơ sở · 2 thị trường/);
   assert.match(verified, /5 có SĐT · 3 có website · 5 có số phòng/);
-  assert.match(verified, /2 trong 3 hồ sơ/);
+  assert.match(verified, /Có dữ liệu lịch sử · 2 hồ sơ/);
   assert.match(verified, /2 mới · 1 đạt/);
   assert.match(verified, /Qua sàng lọc cho Sales · 1/);
-  assert.match(verified, /GERS.*khai trương/);
-  assert.match(renderDigest({ release: null }), /chờ đồng bộ và đối soát GERS/);
+  assert.match(verified, /Lịch sử GERS là dữ liệu bổ sung/);
+  assert.match(renderDigest({ release: null }), /chờ đồng bộ BigQuery/);
 });
 
 test('paginates five at a time and keeps replies bounded', () => {
@@ -193,4 +199,17 @@ test('channel hints can be sent verbatim without changing search filters', () =>
   assert.ok(last.endsWith('@Bot Vietsage /hoian 3'));
   assert.ok(renderDigest(data,'zalo').includes('16/12/2026'));
   assert.ok(renderReply({type:'help'}, {}, {provider:'zalo'}).includes('@Bot Vietsage /hoian 2'));
+  const tgNotice = renderReleaseNotice({
+    release: '2026-12-16.0',
+    stats: [{ market: 'Hà Nội', total: 4000, contactable: 3861, phones: 3100, websites: 2000, rooms: 500 }],
+  }, 'telegram');
+  assert.ok(tgNotice.startsWith(menuMarker));
+  assert.match(tgNotice, /Đã cập nhật dữ liệu mới \(Kỳ T12\/2026 · 16\/12\/2026\)/);
+  assert.match(tgNotice, /3861 khách sạn có thông tin liên hệ/);
+  assert.match(tgNotice, /gọi \/all/);
+  const zaloNotice = renderReleaseNotice({
+    release: '2026-12-16.0',
+    stats: [{ market: 'Hà Nội', total: 4000, contactable: 3861, phones: 3100, websites: 2000, rooms: 500 }],
+  }, 'zalo');
+  assert.match(zaloNotice, /@Bot Vietsage \/all/);
 });

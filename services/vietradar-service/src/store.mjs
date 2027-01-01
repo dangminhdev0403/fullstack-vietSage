@@ -2,9 +2,10 @@ import { parseExport, prepareExport } from './excel.mjs';
 import pg from 'pg';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { renderDigest, renderReply, parseCommand } from './sales.mjs';
+import { renderDigest, renderReleaseNotice, renderReply, parseCommand } from './sales.mjs';
 import { migrateSales } from './sales-migration.mjs';
 import { migratePeriods } from './period-migration.mjs';
+import { migrateBusinessStatus } from './status-migration.mjs';
 
 export function database(env) {
   const connectionString = env.RADAR_DATABASE_URL;
@@ -71,6 +72,7 @@ export async function migrate(pool) {
   });
   await migrateSales(pool);
   await migratePeriods(pool);
+  await migrateBusinessStatus(pool);
 }
 
 export async function latest(c) {
@@ -92,6 +94,7 @@ function normalize(r, pilot, i) {
     'sales_reason',
     'related_ids',
     'geo_status',
+    'business_status',
   ])
     if (r[key] != null && typeof r[key] !== 'string') throw new Error('Invalid text column');
   if (
@@ -113,6 +116,10 @@ function normalize(r, pilot, i) {
 const fresh = "to_char(c.first_seen,'YYYY-MM')=left(c.release,7)";
 const inScope = "c.geo_status IS DISTINCT FROM 'OUT'";
 const qualified = fresh + " AND c.sales_decision='KEEP' AND " + inScope;
+const contactableHotel =
+  "c.category='hotel' AND " +
+  inScope +
+  " AND (nullif(btrim(c.phone),'') IS NOT NULL OR nullif(btrim(c.website),'') IS NOT NULL OR nullif(btrim(c.address),'') IS NOT NULL)";
 
 export async function stats(c, release) {
   return (
@@ -120,7 +127,8 @@ export async function stats(c, release) {
       'SELECT market,count(*)::int total,count(phone)::int phones,count(website)::int websites,' +
         'count(room_count)::int rooms,count(first_seen)::int verified,' +
         'count(*) FILTER(WHERE ' + fresh + ')::int fresh,' +
-        'count(*) FILTER(WHERE ' + qualified + ')::int qualified ' +
+        'count(*) FILTER(WHERE ' + qualified + ')::int qualified,' +
+        'count(*) FILTER(WHERE ' + contactableHotel + ')::int contactable ' +
         'FROM catalog c WHERE release=$1 GROUP BY market ORDER BY market',
       [release],
     )
@@ -173,10 +181,10 @@ export async function publish(pool, { release, jobId, rows,source='legacy',gersR
     await c.query(
       'INSERT INTO catalog(release,overture_id,market,hotel_name,category,address,phone,website,latitude,longitude,' +
         'entity_keyword,matching_records,room_count,room_count_source_url,first_seen,search_key,' +
-        'sales_decision,sales_reason,related_ids,geo_status) ' +
+        'sales_decision,sales_reason,related_ids,geo_status,business_status) ' +
         "SELECT $1,overture_id,market,nullif(hotel_name,''),nullif(category,''),nullif(address,''),nullif(phone,'')," +
         "nullif(website,''),latitude,longitude,entity_keyword,matching_records,room_count,room_count_source_url,first_seen,search_key," +
-        'sales_decision,sales_reason,related_ids,geo_status ' +
+        'sales_decision,sales_reason,related_ids,geo_status,business_status ' +
         'FROM jsonb_populate_recordset(NULL::catalog,$2)',
       [release, payload],
     );
@@ -195,7 +203,7 @@ export async function publish(pool, { release, jobId, rows,source='legacy',gersR
         await c.query('INSERT INTO deliveries(channel,event_id,body) VALUES($1,$2,$3)', [
           channel,
           'digest:' + release,
-          renderDigest({ release, stats: report }, channel.split(':')[0]),
+          renderReleaseNotice({ release, stats: report }, channel.split(':')[0]),
         ]);
     }
     return true;
@@ -205,7 +213,7 @@ export async function publish(pool, { release, jobId, rows,source='legacy',gersR
 const fields =
   'c.market,c.hotel_name,c.category,c.address,c.phone,c.website,c.latitude,c.longitude,c.entity_keyword,' +
   "c.overture_id,c.matching_records,c.room_count,c.room_count_source_url,to_char(c.first_seen,'YYYY-MM-DD') AS first_seen," +
-  'c.sales_decision,c.sales_reason,c.related_ids,c.geo_status,h.radar_id,h.status,h.assignee';
+  'c.sales_decision,c.sales_reason,c.related_ids,c.geo_status,c.business_status,h.radar_id,h.status,h.assignee';
 export async function find(c, cmd, actor) {
   const head = await latest(c);
   if (!head) return {};
@@ -290,6 +298,30 @@ export async function exportPage(c, release, after, onlyQualified = false) {
       [release, after],
     )
   ).rows;
+}
+
+export async function syncLeadsPage(c, after = 0, limit = 1000) {
+  const head = await latest(c);
+  if (!head || head.pilot) return { release: null, rows: [], nextAfter: null };
+  const cap = Math.min(Math.max(1, Number(limit) || 1000), 2000);
+  const { rows } = await c.query(
+    'SELECT h.code::int AS code,h.radar_id,c.overture_id,c.market,c.hotel_name,c.address,c.phone,c.website,' +
+      'c.room_count,c.room_count_source_url,c.business_status,' +
+      "coalesce(to_char(c.first_seen,'YYYY-MM-DD'),left(c.release,10)) AS first_seen " +
+      'FROM catalog c JOIN hotels h USING(overture_id) ' +
+      'WHERE c.release=$1 AND h.code>$2 AND ' +
+      contactableHotel +
+      ' ORDER BY h.code LIMIT $3',
+    [head.release, Math.max(0, Number(after) || 0), cap],
+  );
+  return {
+    release: head.release,
+    jobId: head.job_id,
+    source: head.source ?? 'bigquery',
+    gersReady: Boolean(head.gers_ready),
+    rows,
+    nextAfter: rows.length === cap ? rows.at(-1).code : null,
+  };
 }
 
 export async function accept(pool, channel, event, actor) {

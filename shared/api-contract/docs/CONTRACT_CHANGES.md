@@ -1,3 +1,7 @@
+## 2027-01-01 — VietRadar trạng thái hoạt động cơ sở
+
+- `GET /vietradar/leads` bổ sung tham số lọc tùy chọn `businessStatus` (`OPERATIONAL`, `FUTURE_OPENING`, `CLOSED_TEMPORARILY`, `CLOSED_PERMANENTLY`, `UNKNOWN`), khoảng thời gian ghi nhận `firstSeenFrom` / `firstSeenTo` (`YYYY-MM-DD`), và trường `businessStatus` trên `VietRadarLeadDto` hiển thị trạng thái hoạt động cơ sở từ dữ liệu quét BigQuery.
+
 ## 2026-12-31 — Đơn ăn sáng QR, lễ tân và Sổ doanh thu
 
 - `GET /guest/breakfast/menu` và `GET /hotels/{hotelId}/breakfast/schedule` trả `serverNow`, `timezone`, `slotCutoffs` (mốc ISO cho từng ca). Ngày của khách có `slots`. Lịch lễ tân trả `availableSlots` và `allowance` theo phòng. `kitchenPrepSummary` chỉ tính các đơn đã duyệt còn cần phục vụ theo ngày và ca. Phiếu khách có `lockAt`, `canModify`, `canCancel`, `withdrawn` và lý do công khai. Không trả ghi chú nội bộ trên đường đặt của khách.

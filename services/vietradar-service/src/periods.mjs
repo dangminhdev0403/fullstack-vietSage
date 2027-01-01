@@ -11,7 +11,7 @@ export function parsePeriod(value='') {
 export function resolvePeriod(request, releases, now=new Date()) {
   const current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit'}).format(now);
   const latest=releases[0]?.release.slice(0,7);
-  if (!latest && !request.current && !request.fromYear) return {error:'Dữ liệu VietRadar đang chờ đồng bộ và đối soát GERS.'};
+  if (!latest && !request.current && !request.fromYear) return {error:'Danh bạ VietRadar đang chờ đồng bộ BigQuery.'};
   const year=request.fromYear || Number((latest||current).slice(0,4));
   const start=request.current ? current : request.latest ? latest : year+'-'+String(request.from).padStart(2,'0');
   const end=request.current ? current : request.latest ? latest : request.to ? (request.toYear||year)+'-'+String(request.to).padStart(2,'0') : request.fromYear ? start : latest;
@@ -20,8 +20,8 @@ export function resolvePeriod(request, releases, now=new Date()) {
   for(let date=start;date<=end;) {
     const found=releases.find(r=>r.release.startsWith(date+'-'));
     if (!found) return {error:'Dữ liệu kỳ '+monthName(date)+' chưa được công bố trong VietRadar.'};
-    if (found.pilot || found.source!=='bigquery' || found.gers_ready!==true)
-      return {error:'Dữ liệu GERS kỳ '+monthName(date)+' đang chờ đồng bộ và đối soát.'};
+    if (found.pilot || found.source!=='bigquery')
+      return {error:'Dữ liệu kỳ '+monthName(date)+' chưa sẵn sàng.'};
     chosen.push(found);
     const [y,m]=date.split('-').map(Number);
     date=m===12 ? (y+1)+'-01' : y+'-'+String(m+1).padStart(2,'0');

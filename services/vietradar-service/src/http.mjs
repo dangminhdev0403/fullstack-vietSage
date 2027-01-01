@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { find, latest, exportPage, transaction } from './store.mjs';
+import { find, latest, exportPage, syncLeadsPage, transaction } from './store.mjs';
 import { parseCommand, renderReply } from './sales.mjs';
 import { toCsv } from './columns.mjs';
 
@@ -45,6 +45,13 @@ export function api(pool, token, bridge) {
       }
       if (!timingSafeEqual(expected, digest(req.headers.authorization || '')))
         return reply(401, { error: 'UNAUTHORIZED' });
+      if (url.pathname === '/v1/sync-leads') {
+        const after = Number(url.searchParams.get('after') || 0);
+        const limit = Number(url.searchParams.get('limit') || 1000);
+        if (!Number.isInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1 || limit > 2000)
+          return reply(400, { error: 'INVALID_CURSOR' });
+        return reply(200, await transaction(pool, (c) => syncLeadsPage(c, after, limit)));
+      }
       if (url.pathname === '/v1/status') {
         const {
           rows: [info],

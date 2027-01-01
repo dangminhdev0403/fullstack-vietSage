@@ -1,11 +1,16 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../../prisma/prisma.service";
-import type { SalesMutation, SalesQuery } from "../domain/schemas/sales.schema";
+import {
+  BUSINESS_STATUS_LABELS,
+  type SalesMutation,
+  type SalesQuery,
+} from "../domain/schemas/sales.schema";
 
 const leadSelect = {
   id: true,
   batchId: true,
+  overtureId: true,
   market: true,
   hotelName: true,
   address: true,
@@ -14,6 +19,7 @@ const leadSelect = {
   firstSeen: true,
   roomCount: true,
   roomCountSourceUrl: true,
+  businessStatus: true,
   status: true,
   assigneeId: true,
   assigneeName: true,
@@ -27,11 +33,27 @@ export type SalesLead = Prisma.VietRadarLeadGetPayload<{ select: typeof leadSele
 export class VietRadarSalesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list({ q, market, status, batchId, page, limit }: SalesQuery) {
+  async list({
+    q,
+    market,
+    status,
+    businessStatus,
+    firstSeenFrom,
+    firstSeenTo,
+    batchId,
+    page,
+    limit,
+  }: SalesQuery) {
     const where: Prisma.VietRadarLeadWhereInput = {};
     if (status) where.status = status;
     if (market) where.market = market;
     if (batchId) where.batchId = batchId;
+    if (firstSeenFrom || firstSeenTo) {
+      where.firstSeen = {
+        ...(firstSeenFrom ? { gte: new Date(`${firstSeenFrom}T00:00:00.000Z`) } : {}),
+        ...(firstSeenTo ? { lte: new Date(`${firstSeenTo}T00:00:00.000Z`) } : {}),
+      };
+    }
     if (q) {
       // Prisma contains uses LIKE. Treat wildcards in a sales search as literal text.
       const search = {
@@ -39,6 +61,28 @@ export class VietRadarSalesRepository {
         mode: Prisma.QueryMode.insensitive,
       };
       where.OR = [{ hotelName: search }, { address: search }, { phone: search }];
+    }
+    if (businessStatus) {
+      const statusClause: Prisma.VietRadarLeadWhereInput =
+        businessStatus === "UNKNOWN"
+          ? {
+              OR: [
+                { businessStatus: null },
+                { businessStatus: "" },
+                { businessStatus: BUSINESS_STATUS_LABELS.UNKNOWN },
+              ],
+            }
+          : {
+              businessStatus: {
+                in: [businessStatus, BUSINESS_STATUS_LABELS[businessStatus]],
+              },
+            };
+      if (where.OR) {
+        where.AND = [{ OR: where.OR }, statusClause];
+        delete where.OR;
+      } else {
+        Object.assign(where, statusClause);
+      }
     }
 
     const [items, total] = await Promise.all([

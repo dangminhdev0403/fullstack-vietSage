@@ -3,11 +3,12 @@ import bisect
 import hashlib
 import io
 import json
+import os
 import re
 import struct
 import tempfile
 import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
 from pathlib import Path
 
@@ -147,7 +148,11 @@ def _scan(source, release, wanted):
             chunk = footer.groups[j].columns[col]
             index = _decode(T.Index, remote.fetch(chunk.index_pos, chunk.index_len))
             pages = _decode(T.Offsets, remote.fetch(chunk.offset_pos, chunk.offset_len)).pages
-            seen = parquet.read_row_group(j, columns=["first_seen"], use_threads=False).column(0)
+            # Let Arrow parallelize decompression for the selected first_seen
+            # column.  The registry lookup is already constrained by the ID
+            # page index; serial decompression here made each remote partition
+            # take many minutes without changing the exact result.
+            seen = parquet.read_row_group(j, columns=["first_seen"], use_threads=True).column(0)
             previous = None
             for key in targets:
                 k = bisect.bisect_left(index.maxs, key.encode())
@@ -169,6 +174,9 @@ def lookup(release, ids, workdir: Path):
         return {}
     if any(not UUID.fullmatch(k) for k in wanted):
         raise ValueError("Invalid GERS ID")
+    workers = int(os.environ.get("RADAR_GERS_WORKERS", "8"))
+    if not 1 <= workers <= 32:
+        raise ValueError("Invalid GERS worker count")
     sources = _listing()
     folder = Path(workdir) / "gers" / release
     folder.mkdir(exist_ok=True, parents=True)
@@ -190,11 +198,15 @@ def lookup(release, ids, workdir: Path):
         return rows
 
     result = {}
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        for rows in pool.map(partition, sources):
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(partition, source) for source in sources]
+        for completed, future in enumerate(as_completed(futures), 1):
+            rows = future.result()
             if result.keys() & rows.keys():
                 raise ValueError("Duplicate GERS ID")
             result.update(rows)
+            if completed % 4 == 0 or completed == len(sources):
+                print("GERS_PARTITIONS_READY", completed, len(sources), flush=True)
     if set(result) != set(wanted) or any(_version(v) > cutoff for v in result.values()):
         raise ValueError("Incomplete GERS result or future date")
     return result

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseExport, prepareExport, report, marker } from '../src/excel.mjs';
+import { businessStatusLabel, parseExport, prepareExport, report, marker } from '../src/excel.mjs';
 import { createChannels } from '../src/channels.mjs';
 const dec = {release:'2026-12-16.0',pilot:false,source:'bigquery',gers_ready:true}, nov = {release:'2026-11-18.0',pilot:false,source:'bigquery',gers_ready:true};
 const db = {query:async()=>({rows:[dec,nov]})};
@@ -39,18 +39,30 @@ test('multipart uses provider-specific file fields, exact group and confirmed re
   }
 });
 
-test('export removes confirmed duplicates after merging and never exposes the decision', async()=>{
+test('export emits the compact Vietnamese contact columns and removes confirmed duplicates', async()=>{
   const job=JSON.parse((await prepareExport(db,parseExport('/all t11'))).slice(marker.length));
   const out=await report({query:async(sql)=>{
-    assert.doesNotMatch(sql,/h\.assignee|h\.status|radar_id|c\.\*/);
+    assert.match(sql,/h\.radar_id/);
+    assert.match(sql,/h\.status AS lead_status/);
+    assert.doesNotMatch(sql,/h\.assignee|c\.\*/);
     assert.doesNotMatch(sql,/WHERE.*sales_decision='KEEP'|WHERE.*geo_status='LAND'/s);
+    assert.match(sql,/c\.business_status/);
     return {rows:[
-      {overture_id:'1',sales_decision:'DUPLICATE'},
-      {overture_id:'2',sales_decision:'KEEP',geo_status:'LAND'},
-      {overture_id:'3',sales_decision:'REVIEW'},
-      {overture_id:'4',sales_decision:null},
-      {overture_id:'1',sales_decision:null},
+      {overture_id:'1',radar_id:'VR001',hotel_name:'Duplicate',address:'A',sales_decision:'DUPLICATE'},
+      {overture_id:'2',radar_id:'VR002',hotel_name:'Kept',address:'B',sales_decision:'KEEP',geo_status:'LAND',business_status:'OPERATIONAL'},
+      {overture_id:'3',radar_id:'VR003',hotel_name:'Review',address:'C',sales_decision:'REVIEW'},
+      {overture_id:'4',radar_id:'VR004',hotel_name:'Pending',address:'D',sales_decision:null},
+      {overture_id:'1',radar_id:'VR001',hotel_name:'Duplicate',address:'A',sales_decision:null},
     ]};
   }},job);
-  assert.deepEqual(out.rows,[{overture_id:'2'}]);
+  assert.deepEqual(out.rows,[{radar_id:'VR002',hotel_name:'Kept',address:'B',business_status:'Đang hoạt động'}]);
+});
+
+test('business status uses the primary Places values and keeps missing data explicit', () => {
+  assert.equal(businessStatusLabel('OPERATIONAL'), 'Đang hoạt động');
+  assert.equal(businessStatusLabel('CLOSED_TEMPORARILY'), 'Tạm đóng');
+  assert.equal(businessStatusLabel('CLOSED_PERMANENTLY'), 'Đã đóng');
+  assert.equal(businessStatusLabel('FUTURE_OPENING'), 'Sắp khai trương');
+  assert.equal(businessStatusLabel(null), 'Chưa xác định');
+  assert.equal(businessStatusLabel('unknown'), 'Chưa xác định');
 });

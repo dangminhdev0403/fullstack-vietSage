@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {providerFetch} from './provider-transport.mjs';
+import { menuKeyboard } from './menu.mjs';
 const identifier = (value) =>
   (typeof value === 'string' && /^[\w.-]{1,160}$/.test(value)) ||
   (Number.isSafeInteger(value) && value > 0);
@@ -52,7 +53,8 @@ function channel(name, env, fetchImpl, bridge = false) {
       });
       const data = await response.json();
       if (zalo && method === 'getUpdates' && Number(data?.error_code) === 408) return null;
-      if (response.ok && data?.ok === true && data.result && typeof data.result === 'object') {
+      if (response.ok && data?.ok === true &&
+          (method === 'answerCallbackQuery' || (data.result && typeof data.result === 'object'))) {
         return data.result;
       }
       const error=new Error(`${name} ${method} rejected`);
@@ -69,7 +71,10 @@ function channel(name, env, fetchImpl, bridge = false) {
   let username;
   async function command(input) {
     const text = input.trim();
-    if (zalo) return text.replace(/^@(?:bot\s*vietsage|vietsage|viet\s*radar)(?=$|[\s,:])[\s,:]*/i, '');
+    if (zalo) {
+      const command = text.replace(/^@(?:bot\s*vietsage|vietsage|viet\s*radar)(?=$|[\s,:])[\s,:]*/i, '').trim();
+      return command || '/menu';
+    }
     const match = /^(?:\/(\w+)(?:@(\w+))?|@(\w+))(?=\s|$)/.exec(text);
     if (!match) return '';
     const target = match[2] ?? match[3];
@@ -77,6 +82,7 @@ function channel(name, env, fetchImpl, bridge = false) {
       username ??= (await call('getMe', {})).username;
       if (typeof username !== 'string' || target.toLowerCase() !== username.toLowerCase()) return '';
     }
+    if (!match[1] && match[3] && !text.slice(match[0].length).trim()) return '/menu';
     return ((match[1] ? '/' : '') + (match[1] ?? '') + text.slice(match[0].length)).trim();
   }
 
@@ -113,7 +119,7 @@ function channel(name, env, fetchImpl, bridge = false) {
           ? { timeout: '25' }
           : {
               timeout: 25,
-              allowed_updates: ['message'],
+              allowed_updates: ['message', 'callback_query'],
               ...(offset === null ? {} : { offset: Number(offset) }),
             },
       );
@@ -123,6 +129,18 @@ function channel(name, env, fetchImpl, bridge = false) {
       for (const update of updates) {
         if (zalo) {
           if (update.event_name !== 'message.text.received') continue;
+        } else if (update?.callback_query) {
+          const callback = update.callback_query;
+          const event = await decode({
+            message_id: callback.id,
+            date: callback.message?.date,
+            chat: callback.message?.chat,
+            from: callback.from,
+            text: callback.data,
+          }, startedAt);
+          if (event) events.push(event);
+          await call('answerCallbackQuery', { callback_query_id: callback.id });
+          continue;
         } else {
           const id = update?.update_id;
           if (!Number.isSafeInteger(id) || id < 0 || id === Number.MAX_SAFE_INTEGER) {
@@ -155,11 +173,13 @@ function channel(name, env, fetchImpl, bridge = false) {
       } catch { throw Error(name + ' upload unavailable'); }
       throw Error(name + ' file delivery unconfirmed');
     },
-    async send(text) {
+    async send(text, options = {}) {
       if (typeof text !== 'string' || !text.trim() || text.length > (zalo ? 2000 : 4096)) {
         throw new Error('Invalid message length');
       }
-      const result = await call('sendMessage', { chat_id: group, text });
+      const body = { chat_id: group, text };
+      if (!zalo && options.menu) body.reply_markup = menuKeyboard;
+      const result = await call('sendMessage', body);
       if (!identifier(result.message_id)) throw new Error(`${name} delivery unconfirmed`);
       return String(result.message_id);
     },
