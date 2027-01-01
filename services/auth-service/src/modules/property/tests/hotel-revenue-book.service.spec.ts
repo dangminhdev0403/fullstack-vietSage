@@ -2149,4 +2149,356 @@ describe("hotel revenue book workflows", () => {
       }),
     ).rejects.toThrow("không thể chỉnh sửa");
   });
+
+  it("syncs open HotelReceivable when ROOM_REVENUE is edited inline on a folio", async () => {
+    const { service, tx } = setup();
+    tx.folio.findFirst.mockResolvedValue({
+      id: "folio-rec-1",
+      stayId: "stay-rec-1",
+      roomId: "room-1",
+      currency: "VND",
+      totalAmount: D(1600000),
+      room: { roomNumber: "205" },
+      invoices: [],
+      payments: [],
+      items: [
+        {
+          id: "room-item-1",
+          itemType: "ROOM_CHARGE",
+          sourceType: "STAY",
+          quantity: 4,
+          postedAt: new Date("2027-01-01T02:00:00Z"),
+          subtotalSnapshot: D(1600000),
+          taxAmountSnapshot: D(0),
+          discountAmountSnapshot: D(0),
+          totalSnapshot: D(1600000),
+          billingSourceSnapshot: { nightlyRate: "400000", baseNightlyRate: "400000" },
+        },
+      ],
+    });
+    const folioItem = {
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([
+        {
+          subtotalSnapshot: D(1800000),
+          taxAmountSnapshot: D(0),
+          discountAmountSnapshot: D(0),
+          totalSnapshot: D(1800000),
+        },
+      ]),
+    };
+    const hotelReceivable = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: "rec-1",
+          originalAmount: D(1600000),
+          paidAmount: D(0),
+          outstandingAmount: D(1600000),
+          status: "OPEN",
+        },
+      ]),
+      update: jest.fn(),
+    };
+    const payment = { findMany: jest.fn().mockResolvedValue([]) };
+    const guestStay = { update: jest.fn() };
+    Object.assign(tx, { folioItem, hotelReceivable, payment, guestStay });
+    Object.assign(tx.folio, { update: jest.fn() });
+
+    await service.editInlineCell("user-owner", "role-owner", "hotel-a", {
+      accountKey: "folio:folio-rec-1",
+      field: "ROOM_REVENUE",
+      amount: 1800000,
+    });
+
+    expect(hotelReceivable.update).toHaveBeenCalledWith({
+      where: { id: "rec-1" },
+      data: {
+        originalAmount: D(1800000),
+        outstandingAmount: D(1800000),
+        status: "OPEN",
+      },
+    });
+  });
+
+  it("settles open HotelReceivable when folio payment edit covers remaining folio total", async () => {
+    const { service, tx } = setup();
+    tx.folio.findFirst.mockResolvedValue({
+      id: "folio-rec-2",
+      stayId: "stay-rec-2",
+      roomId: "room-1",
+      currency: "VND",
+      totalAmount: D(1800000),
+      room: { roomNumber: "205" },
+      invoices: [],
+      items: [],
+      payments: [],
+    });
+    const hotelReceivable = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: "rec-2",
+          originalAmount: D(1800000),
+          paidAmount: D(0),
+          outstandingAmount: D(1800000),
+          status: "OPEN",
+        },
+      ]),
+      update: jest.fn(),
+    };
+    const payment = {
+      create: jest.fn().mockResolvedValue({ id: "pay-new-1" }),
+      findMany: jest.fn().mockResolvedValue([{ paidAmount: D(1800000), refundedAmount: D(0) }]),
+    };
+    const paymentTransaction = { create: jest.fn() };
+    Object.assign(tx, { hotelReceivable, payment, paymentTransaction });
+
+    await service.editInlineCell("user-owner", "role-owner", "hotel-a", {
+      accountKey: "folio:folio-rec-2",
+      field: "PAYMENT_CASH",
+      amount: 1800000,
+    });
+
+    expect(hotelReceivable.update).toHaveBeenCalledWith({
+      where: { id: "rec-2" },
+      data: {
+        originalAmount: D(0),
+        outstandingAmount: D(0),
+        status: "SETTLED",
+      },
+    });
+  });
+
+  it("reconciles pre-existing HotelReceivable mismatch on OTHER_REVENUE edit while preserving paidAmount and allocated deposits", async () => {
+    const { service, tx } = setup();
+    tx.folio.findFirst.mockResolvedValue({
+      id: "folio-rec-3",
+      stayId: "stay-rec-3",
+      roomId: "room-1",
+      currency: "VND",
+      totalAmount: D(5000000),
+      room: { roomNumber: "301" },
+      invoices: [],
+      payments: [],
+      items: [
+        {
+          id: "room-item-3",
+          itemType: "ROOM_CHARGE",
+          sourceType: "STAY",
+          quantity: 5,
+          postedAt: new Date("2026-12-14T03:00:00Z"),
+          subtotalSnapshot: D(4900000),
+          taxAmountSnapshot: D(0),
+          discountAmountSnapshot: D(0),
+          totalSnapshot: D(4900000),
+          billingSourceSnapshot: {},
+        },
+        {
+          id: "other-item-3",
+          itemType: "MANUAL_CHARGE",
+          sourceType: "MANUAL",
+          quantity: 1,
+          postedAt: new Date("2026-12-14T03:00:00Z"),
+          subtotalSnapshot: D(100000),
+          taxAmountSnapshot: D(0),
+          discountAmountSnapshot: D(0),
+          totalSnapshot: D(100000),
+          billingSourceSnapshot: {},
+        },
+      ],
+    });
+    const folioItem = {
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([
+        {
+          subtotalSnapshot: D(4900000),
+          taxAmountSnapshot: D(0),
+          discountAmountSnapshot: D(0),
+          totalSnapshot: D(4900000),
+        },
+        {
+          subtotalSnapshot: D(200000),
+          taxAmountSnapshot: D(0),
+          discountAmountSnapshot: D(0),
+          totalSnapshot: D(200000),
+        },
+      ]),
+    };
+    const hotelReceivable = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: "rec-3",
+          originalAmount: D(4900000),
+          paidAmount: D(300000),
+          outstandingAmount: D(4600000),
+          status: "PARTIALLY_COLLECTED",
+        },
+      ]),
+      update: jest.fn(),
+    };
+    const payment = { findMany: jest.fn().mockResolvedValue([]) };
+    const bookingPaymentAllocation = {
+      findMany: jest.fn().mockResolvedValue([{ allocatedAmount: D(100000) }]),
+    };
+    Object.assign(tx, { folioItem, hotelReceivable, payment, bookingPaymentAllocation });
+    Object.assign(tx.folio, { update: jest.fn() });
+
+    await service.editInlineCell("user-owner", "role-owner", "hotel-a", {
+      accountKey: "folio:folio-rec-3",
+      date: "2026-12-14",
+      field: "OTHER_REVENUE",
+      amount: 200000,
+    });
+
+    expect(hotelReceivable.update).toHaveBeenCalledWith({
+      where: { id: "rec-3" },
+      data: {
+        originalAmount: D(5000000),
+        outstandingAmount: D(4700000),
+        status: "PARTIALLY_COLLECTED",
+      },
+    });
+  });
+
+  it("reopens settled HotelReceivable when PAYMENT_BANK_TRANSFER is cleared to 0 and ignores booking_deposit payments", async () => {
+    const { service, tx } = setup();
+    tx.folio.findFirst.mockResolvedValue({
+      id: "folio-rec-4",
+      stayId: "stay-rec-4",
+      roomId: "room-1",
+      currency: "VND",
+      totalAmount: D(5000000),
+      room: { roomNumber: "301" },
+      invoices: [],
+      items: [],
+      payments: [
+        {
+          id: "pay-bank-1",
+          status: "SUCCEEDED",
+          method: "BANK_TRANSFER",
+          paidAmount: D(5000000),
+          refundedAmount: D(0),
+          metadataJson: null,
+          transactions: [],
+        },
+      ],
+    });
+    const hotelReceivable = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: "rec-4",
+          originalAmount: D(0),
+          paidAmount: D(0),
+          outstandingAmount: D(0),
+          status: "SETTLED",
+        },
+      ]),
+      update: jest.fn(),
+    };
+    const payment = {
+      updateMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([
+        {
+          paidAmount: D(500000),
+          refundedAmount: D(0),
+          metadataJson: { source: "booking_deposit" },
+        },
+      ]),
+    };
+    const bookingPaymentAllocation = { findMany: jest.fn().mockResolvedValue([]) };
+    Object.assign(tx, { hotelReceivable, payment, bookingPaymentAllocation });
+
+    await service.editInlineCell("user-owner", "role-owner", "hotel-a", {
+      accountKey: "folio:folio-rec-4",
+      field: "PAYMENT_BANK_TRANSFER",
+      amount: 0,
+    });
+
+    expect(hotelReceivable.update).toHaveBeenCalledWith({
+      where: { id: "rec-4" },
+      data: {
+        originalAmount: D(5000000),
+        outstandingAmount: D(5000000),
+        status: "OPEN",
+      },
+    });
+  });
+
+  it("picks the active non-written-off receivableId in getBook so settlement matches carryForwardBalance", async () => {
+    const { service, tx } = setup();
+    const openedAt = new Date("2026-12-14T03:00:00Z");
+    tx.folio.findMany.mockResolvedValue([
+      {
+        id: "folio-0189",
+        currency: "VND",
+        roomId: "room-1",
+        room: { roomNumber: "301" },
+        openedAt,
+        closedAt: openedAt,
+        folioNumber: "VSH_FOLIO_0189",
+        voidedAt: null,
+        stay: {
+          guestDisplayName: "HUANG BEILIN",
+          kbttGuestDeclarations: [],
+          reservation: { sourceCategory: "DIRECT", groupCode: null, group: null },
+        },
+        items: [
+          {
+            itemType: "ROOM_CHARGE",
+            nameSnapshot: "Room charge - 301",
+            metadataSnapshotJson: null,
+            billingSourceSnapshot: {},
+            serviceItem: null,
+            guestRequest: null,
+            postedAt: openedAt,
+            totalSnapshot: D(4900000),
+            discountAmountSnapshot: D(0),
+            voidedAt: null,
+          },
+          {
+            itemType: "MANUAL_CHARGE",
+            nameSnapshot: "Phụ thu thủ công",
+            metadataSnapshotJson: null,
+            billingSourceSnapshot: {},
+            serviceItem: null,
+            guestRequest: null,
+            postedAt: openedAt,
+            totalSnapshot: D(100000),
+            discountAmountSnapshot: D(0),
+            voidedAt: null,
+          },
+        ],
+        payments: [],
+        bookingPaymentAllocations: [],
+        hotelReceivables: [
+          {
+            id: "rec-written-off",
+            outstandingAmount: D(100000),
+            status: "WRITTEN_OFF",
+            notes: "Old written off",
+            collections: [],
+          },
+          {
+            id: "rec-open-0189",
+            outstandingAmount: D(5000000),
+            status: "OPEN",
+            notes: "Khách chưa trả tiền khi trả phòng",
+            collections: [],
+          },
+        ],
+      },
+    ]);
+
+    const book = await service.getBook("user-owner", "role-owner", "hotel-a", {
+      from: "2026-12-01",
+      to: "2026-12-31",
+    });
+
+    const entry = book.entries.find((e) => e.id === "folio:folio-0189");
+    expect(entry).toBeDefined();
+    expect(entry?.carryForwardBalance).toBe(5000000);
+    expect(entry?.receivableId).toBe("rec-open-0189");
+    expect(entry?.receivableStatus).toBe("OPEN");
+  });
 });

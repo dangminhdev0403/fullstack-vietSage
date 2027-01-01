@@ -6,7 +6,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import { Prisma, ReceivableStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
 import {
   addDaysYmd,
@@ -260,6 +260,7 @@ export class HotelRevenueBookService {
                   },
                 },
                 hotelReceivables: {
+                  orderBy: [{ createdAt: "asc" }, { id: "asc" }],
                   include: { collections: { where: { collectedAt: { lt: end } } } },
                 },
               },
@@ -554,13 +555,16 @@ export class HotelRevenueBookService {
             }
           }
         }
-        const openReceivable = folio.hotelReceivables.find(
-          (rec) =>
-            rec.outstandingAmount.gt(0) ||
-            rec.status === "OPEN" ||
-            rec.status === "PARTIALLY_COLLECTED" ||
-            rec.status === "WRITTEN_OFF",
-        );
+        const openReceivable =
+          folio.hotelReceivables.find(
+            (rec) =>
+              rec.status !== "WRITTEN_OFF" &&
+              (rec.outstandingAmount.gt(0) ||
+                rec.status === "OPEN" ||
+                rec.status === "PARTIALLY_COLLECTED"),
+          ) ??
+          folio.hotelReceivables.find((rec) => rec.status === "WRITTEN_OFF") ??
+          null;
         const folioAccountId = `folio:${folio.id}`;
         const stayModeSuffix =
           folio.stay.billingMode === "HOURLY"
@@ -782,7 +786,9 @@ export class HotelRevenueBookService {
       const toMonth = to.slice(0, 7);
       const receivableByAccountId = new Map<string, string>();
       for (const folio of data.folios) {
-        const openReceivable = folio.hotelReceivables.find((r) => r.outstandingAmount.gt(0));
+        const openReceivable = folio.hotelReceivables.find(
+          (r) => r.status !== "WRITTEN_OFF" && r.outstandingAmount.gt(0),
+        );
         if (openReceivable) {
           receivableByAccountId.set(`folio:${folio.id}`, openReceivable.id);
         }
@@ -1976,6 +1982,7 @@ export class HotelRevenueBookService {
                 where: { id: folio.id },
                 data: { subtotalAmount, taxAmount, discountAmount, totalAmount },
               });
+              await this.syncOpenFolioReceivablesInTx(tx, hotelId, folio.id, totalAmount);
 
               if (latestInvoice) {
                 const paidAmount = latestInvoice.paidAmount;
@@ -2172,6 +2179,12 @@ export class HotelRevenueBookService {
                 },
               });
             }
+            await this.syncOpenFolioReceivablesInTx(
+              tx,
+              hotelId,
+              folio.id,
+              new Prisma.Decimal(folio.totalAmount ?? 0),
+            );
 
             await this.audit(
               tx,
@@ -2315,6 +2328,112 @@ export class HotelRevenueBookService {
       );
     } catch (error) {
       return this.storageError(error);
+    }
+  }
+
+  /**
+   * Keeps non-written-off HotelReceivable balances aligned with the folio's
+   * authoritative net debt (`folioTotal - payments - allocatedDeposits - collected`)
+   * whenever revenue items or payments on a folio are edited inline.
+   */
+  private async syncOpenFolioReceivablesInTx(
+    tx: Prisma.TransactionClient,
+    hotelId: string,
+    folioId: string,
+    folioTotal: Prisma.Decimal,
+  ): Promise<void> {
+    if (typeof tx.hotelReceivable?.findMany !== "function") return;
+    const receivables = await tx.hotelReceivable.findMany({
+      where: {
+        hotelId,
+        folioId,
+        status: { not: ReceivableStatus.WRITTEN_OFF },
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    if (receivables.length === 0) return;
+
+    const activePayments =
+      typeof tx.payment?.findMany === "function"
+        ? await tx.payment.findMany({
+            where: { folioId, status: { in: ["SUCCEEDED", "REFUNDED"] } },
+            select: { paidAmount: true, refundedAmount: true, metadataJson: true },
+          })
+        : [];
+    const totalPaidViaPayments = activePayments.reduce((sum, payment) => {
+      if (jsonText(payment.metadataJson ?? null, "source") === "booking_deposit") {
+        return sum;
+      }
+      return sum
+        .add(new Prisma.Decimal(payment.paidAmount ?? 0))
+        .sub(new Prisma.Decimal(payment.refundedAmount ?? 0));
+    }, new Prisma.Decimal(0));
+
+    const activeAllocations =
+      typeof tx.bookingPaymentAllocation?.findMany === "function"
+        ? await tx.bookingPaymentAllocation.findMany({
+            where: {
+              folioId,
+              bookingPayment: { status: { in: ["COMPLETED", "ALLOCATED"] } },
+            },
+            select: { allocatedAmount: true },
+          })
+        : [];
+    const totalAllocatedDeposits = activeAllocations.reduce(
+      (sum, allocation) => sum.add(new Prisma.Decimal(allocation.allocatedAmount ?? 0)),
+      new Prisma.Decimal(0),
+    );
+
+    const totalCollectedViaReceivables = receivables.reduce(
+      (sum, receivable) => sum.add(new Prisma.Decimal(receivable.paidAmount ?? 0)),
+      new Prisma.Decimal(0),
+    );
+
+    const targetOutstandingTotal = Prisma.Decimal.max(
+      new Prisma.Decimal(0),
+      folioTotal
+        .sub(totalPaidViaPayments)
+        .sub(totalAllocatedDeposits)
+        .sub(totalCollectedViaReceivables),
+    );
+    const currentOutstandingTotal = receivables.reduce(
+      (sum, receivable) => sum.add(new Prisma.Decimal(receivable.outstandingAmount ?? 0)),
+      new Prisma.Decimal(0),
+    );
+    if (targetOutstandingTotal.equals(currentOutstandingTotal)) return;
+
+    let delta = targetOutstandingTotal.sub(currentOutstandingTotal);
+    for (let index = 0; index < receivables.length; index += 1) {
+      const receivable = receivables[index];
+      const currentOutstanding = new Prisma.Decimal(receivable.outstandingAmount ?? 0);
+      const currentPaid = new Prisma.Decimal(receivable.paidAmount ?? 0);
+      let nextOutstanding = currentOutstanding;
+
+      if (delta.gt(0) && index === 0) {
+        nextOutstanding = currentOutstanding.add(delta);
+        delta = new Prisma.Decimal(0);
+      } else if (delta.lt(0)) {
+        const reduction = Prisma.Decimal.min(currentOutstanding, delta.abs());
+        nextOutstanding = currentOutstanding.sub(reduction);
+        delta = delta.add(reduction);
+      }
+
+      if (nextOutstanding.equals(currentOutstanding)) continue;
+      const nextOriginal = currentPaid.add(nextOutstanding);
+      const nextStatus = nextOutstanding.eq(0)
+        ? ReceivableStatus.SETTLED
+        : currentPaid.gt(0)
+          ? ReceivableStatus.PARTIALLY_COLLECTED
+          : ReceivableStatus.OPEN;
+
+      await tx.hotelReceivable.update({
+        where: { id: receivable.id },
+        data: {
+          originalAmount: nextOriginal,
+          outstandingAmount: nextOutstanding,
+          status: nextStatus,
+        },
+      });
     }
   }
 }
