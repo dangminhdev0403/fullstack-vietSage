@@ -13,7 +13,7 @@ const template = (await readFile(new URL('./catalog.sql', import.meta.url), 'utf
 );
 const hash = (text) => createHash('sha256').update(text).digest('hex');
 
-async function serviceToken(path, fetchImpl) {
+export async function serviceToken(path, fetchImpl = fetch) {
   if (!path) throw new Error('Missing VIETRADAR_BQ_CREDENTIALS_FILE');
   const account = JSON.parse(await readFile(path, 'utf8'));
   if (account.type !== 'service_account' || !account.client_email || !account.private_key)

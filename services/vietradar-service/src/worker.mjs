@@ -2,6 +2,7 @@ import { deliverExport, marker } from './excel.mjs';
 import { createHmac } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fetchRelease } from './bigquery.mjs';
+import { fetchVerifiedRelease } from './bigquery-pipeline.mjs';
 import { fetchOverture } from './overture.mjs';
 import { fetchStaged } from './staged.mjs';
 import { qualify } from './qualification.mjs';
@@ -10,7 +11,7 @@ import { attachGers } from './gers.mjs';
 import { latest, accept, publish } from './store.mjs';
 
 export async function synchronize(pool, channels, env, dryRun = false, source) {
-  const sources = { staged: fetchStaged, overture: fetchOverture, bigquery: fetchRelease };
+  const sources = { staged: fetchStaged, overture: fetchOverture, bigquery: fetchVerifiedRelease };
   const feed = env.VIETRADAR_SOURCE ?? 'staged';
   if (!Object.hasOwn(sources, feed)) throw new Error('Unknown Radar source');
   source ??= sources[feed];
@@ -124,8 +125,8 @@ export async function runLoop(signal, label, task, interval) {
     let wait = interval;
     try {
       await task();
-    } catch {
-      console.error('RADAR_TASK_FAILED', label);
+    } catch (error) {
+      console.error('RADAR_TASK_FAILED', label, /^PROVIDER_(\d{3}|NETWORK)$/.test(error.code||'')?error.code:'INTERNAL');
       wait = Math.max(interval, 10000);
     }
     try {

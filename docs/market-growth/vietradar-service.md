@@ -1,8 +1,18 @@
 # VietRadar · Vận hành service riêng
 
+## Điền cấu hình dev
+
+Điền trực tiếp `secrets/docker/vietradar-server.env` (ngoài Git). File local đã có database, API token và actor secret; giữ nguyên ba giá trị này. Tham khảo [file mẫu](../../services/vietradar-service/.env.example), không sao chép đè file local.
+
+- Điền `VIETRADAR_ZALO_TOKEN`, `VIETRADAR_ZALO_GROUP_ID`, `VIETRADAR_TELEGRAM_TOKEN` và `VIETRADAR_TELEGRAM_GROUP_ID` cho đúng hai bot/nhóm Radar. Token không được đưa vào chat hoặc commit.
+- Credential BigQuery dùng đường dẫn JSON đã có. `VIETRADAR_BILLING_ACCOUNT` là mã billing account; `VIETRADAR_FREE_TIER_FILE` là bằng chứng quota riêng, không phải JSON service account. Không tự đánh dấu quota đã xác minh.
+- Giữ `VIETRADAR_SYNC_ENABLED`, `VIETRADAR_ZALO_ENABLED`, `VIETRADAR_TELEGRAM_ENABLED` bằng `false` và `RADAR_CUTOVER` trống trong lúc điền. Chỉ bàn giao bộ nhận và bật sau khi xác minh đúng bot/nhóm và không có bộ nhận khác. Khi chưa có dữ liệu, bot chỉ trả trạng thái chờ đồng bộ.
+- `VIETRADAR_BQ_DATASET` là dataset đã được cấp quyền; `VIETRADAR_BQ_GERS_TABLE` là tiền tố bảng registry theo release. Điền env không tự nạp dữ liệu. Luồng chuẩn bị dev và ngân sách được mô tả ở cuối tài liệu.
+- Nếu dùng Telegram bridge thì để polling trực tiếp tắt, điền cặp `RADAR_BRIDGE_SECRET`/`RADAR_TELEGRAM_GROUP_ID` và giữ một bộ nhận duy nhất.
+
 ## Phạm vi local
 
-Service dùng PostgreSQL có sẵn của VietSage. Database `vietsage_radar`, role `vietradar_app`. Máy local dùng cổng 5433, container dùng mạng Docker hiện có `fullstack-vietsage_default`. Không thêm PostgreSQL. Bot Apps Script tiếp tục hoạt động độc lập. Local không có token nhà cung cấp, không gửi tin và không tạo job BigQuery.
+Service dùng PostgreSQL có sẵn của VietSage. Database `vietsage_radar`, role `vietradar_app`. Initializer tự tìm cổng PostgreSQL Docker đã publish (máy khôi phục hiện tại: 5432); container dùng mạng Docker hiện có `fullstack-vietsage_default`. Không thêm PostgreSQL. Khi chạy bot dev, phải xác minh và bàn giao bộ nhận cũ trước; không chạy Apps Script/polling khác song song. Token chỉ lưu ngoài Git, chỉ bật các nhóm đã duyệt.
 
 Chạy từ thư mục gốc của worktree. Trên máy đã khởi tạo, bỏ qua bước tạo database. Chỉ chạy `node services/vietradar-service/scripts/init-local.mjs` khi chuẩn bị máy mới có container `vietsage-postgres` và database `vietsage_auth`. Lệnh từ chối ghi đè cấu hình, role hoặc database có sẵn. Giữ tệp `secrets/docker/vietradar-server.env` ngoài Git. Tách biệt tệp của bot cũ.
 
@@ -52,7 +62,7 @@ Lệnh kiểm tra, đồng bộ một lần và thử bot nội bộ xem [README
 
 ## Chuyển kênh sau khi được duyệt VPS
 
-- Chạy bản đầy đủ với các kênh tắt. Sao lưu database, xác minh mã VR, đối soát tên và trường trống. Chưa có dữ liệu thật hoặc còn ở pilot thì service từ chối bật kênh.
+- Chạy bản đầy đủ với các kênh tắt. Sao lưu database, xác minh mã VR, đối soát tên và trường trống. Pilot bị chặn khi bật kênh. Database chưa có bản công bố vẫn có thể bật kênh để trả trạng thái chờ đồng bộ GERS; không trả danh sách giả.
 - Kiểm tra scheduler legacy trong core không dùng cùng bot. Dừng trigger Apps Script, xác nhận không còn phiên polling hoặc webhook khác trước khi chuyển. Đổi token đã chia sẻ, dùng token riêng cho Radar. Không sao chép token vào mã nguồn. Đặt RADAR_CUTOVER=confirmed, giữ RADAR_ACTOR_SECRET ổn định và cấu hình VIETRADAR_ZALO_ENABLED, VIETRADAR_ZALO_TOKEN, VIETRADAR_ZALO_GROUP_ID hoặc ba biến tương ứng với TELEGRAM. Chỉ dùng nhóm sales đã duyệt. Mọi thành viên có thể nhận và cập nhật hồ sơ của chính họ. Danh tính hai nền tảng độc lập.
 - Dùng lệnh thống kê, tìm theo tên hoặc vùng, có số phòng, VR001, nhận VR001, đã gọi VR001, của tôi. Telegram dùng /stats hoặc gắn thẻ bot rồi nhập lệnh. Bot trả lời ngay khi xử lý. Bản mới nhập thành công xếp một báo cáo mỗi kênh đang bật, gửi từ 08:30 giờ Việt Nam. Không gửi bù lô nhập khi kênh tắt. Trạng thái REVIEW cần đối chiếu tin trên nhà cung cấp trước khi quyết định gửi lại.
 - Khôi phục bằng cách dừng container Radar trước, kiểm tra khóa và tin REVIEW, sau đó mới khôi phục tác vụ cũ nếu cần. Giữ nguyên database. Không để hai bộ nhận tin đồng thời.
@@ -65,3 +75,15 @@ node --env-file=secrets/docker/vietradar-server.env --test services/vietradar-se
 ```
 
 Kiểm thử tích hợp dùng schema tạm riêng trong database Radar local và chỉ xóa schema tạm do chính bài kiểm thử tạo. Không truyền RADAR_TEST_PILOT thì bài này được bỏ qua. Nhà cung cấp dùng phản hồi giả lập, không chạm nhóm thật.
+
+## Khôi phục dev: BigQuery và trạng thái kỳ
+
+`VIETRADAR_SOURCE=bigquery` chỉ đọc bảng `verified_<release>` đã chuẩn bị trong dataset `VIETRADAR_BQ_DATASET`; polling và lệnh bot không tự chạy truy vấn tính phí. Chưa có bảng đối soát thì không công bố release.
+
+`node --dns-result-order=ipv4first --env-file=secrets/docker/vietradar-server.env services/vietradar-service/scripts/prepare-bigquery.mjs --dry-run` kiểm tra kế hoạch; bỏ `--dry-run` chỉ sau khi được phép nạp dữ liệu và duyệt ngân sách. Đường này dành riêng dev (`NODE_ENV=development`), cần `VIETRADAR_DEV_BUDGET_ID`, thời hạn ISO UTC `VIETRADAR_DEV_BUDGET_EXPIRES_AT`, giới hạn tối đa 5 GiB/job và 10 GiB/đợt. Giữ ngân sách trong PostgreSQL trước khi submit; job không rõ kết quả giữ nguyên khoản dự phòng. Không tự tăng giới hạn khi BigQuery từ chối. Luồng legacy truy vấn OSM ở trên vẫn có cổng quota riêng, không dùng cho khôi phục dev này.
+
+Khách sạn được lọc trực tiếp từ Places bằng sáu vùng trong `catalog.sql`. Tọa độ được đối soát với vùng lãnh thổ Overture chính thức cùng release; không tìm kiếm web để điền thông tin khách sạn. Registry GERS chính thức được đối chiếu đúng ID, nạp vào `gers_registry_<release>`, rồi JOIN và phân loại trong BigQuery. Số phòng không được suy đoán; đường dev không quét OSM nên để trống. Các bảng theo release là bất biến, không ghi đè dữ liệu đã có.
+
+`/all current` dùng tháng hiện tại theo Asia/Ho_Chi_Minh. `/hoian t11/2026` chọn đúng tháng; `/all t11/2026-t1/2027` chọn khoảng xuyên năm. Dạng cũ `t11` tiếp tục từ tháng 11 đến kỳ mới nhất trong cùng năm. Xuất Excel chỉ gồm GERS first_seen trong kỳ, đã đối soát, trên đất Việt Nam và đạt bộ lọc Sales. Chọn bản mới nhất mỗi tháng; thiếu bất kỳ tháng nào thì chặn toàn khoảng, không trả kết quả một phần. Kỳ thiếu: “Dữ liệu kỳ ... chưa được công bố trong VietRadar.” Có release nhưng chưa đối soát: “Dữ liệu GERS kỳ ... đang chờ đồng bộ và đối soát.” Đây không phải xác nhận ngày khai trương.
+
+Hiện trạng phiên khôi phục 01/01/2027: dataset dev và quyền tối thiểu đã tạo theo phê duyệt; hai job Places bị chặn bởi maximumBytesBilled 5 GiB/job trước khi trả dữ liệu. Chưa nạp Places/GERS, chưa công bố release. Người dùng chọn dừng nạp thêm, chỉ bật hai bot dev trả trạng thái chờ đồng bộ. Tự động sync phải giữ false cho tới quyết định tiếp theo.

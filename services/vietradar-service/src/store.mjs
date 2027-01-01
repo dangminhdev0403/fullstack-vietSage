@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { renderDigest, renderReply, parseCommand } from './sales.mjs';
 import { migrateSales } from './sales-migration.mjs';
+import { migratePeriods } from './period-migration.mjs';
 
 export function database(env) {
   const connectionString = env.RADAR_DATABASE_URL;
@@ -69,6 +70,7 @@ export async function migrate(pool) {
     }
   });
   await migrateSales(pool);
+  await migratePeriods(pool);
 }
 
 export async function latest(c) {
@@ -125,7 +127,7 @@ export async function stats(c, release) {
   ).rows;
 }
 
-export async function publish(pool, { release, jobId, rows }, channels = [], pilot = false) {
+export async function publish(pool, { release, jobId, rows,source='legacy',gersReady=false }, channels = [], pilot = false) {
   if (
     !/^\d{4}-\d\d-\d\d\.\d+$/.test(release) ||
     !jobId ||
@@ -150,8 +152,8 @@ export async function publish(pool, { release, jobId, rows }, channels = [], pil
       await c.query('DELETE FROM releases WHERE release=$1', [release]);
     }
     await c.query(
-      'INSERT INTO releases(release,job_id,pilot,row_count,imported_at) VALUES($1,$2,$3,$4,clock_timestamp())',
-      [release, jobId, pilot, data.length],
+      'INSERT INTO releases(release,job_id,pilot,row_count,imported_at,source,gers_ready) VALUES($1,$2,$3,$4,clock_timestamp(),$5,$6)',
+      [release, jobId, pilot, data.length,source,gersReady],
     );
     const payload = JSON.stringify(data);
     await c.query(

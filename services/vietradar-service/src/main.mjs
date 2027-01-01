@@ -33,9 +33,9 @@ async function main(env, mode = 'serve') {
       throw new Error('Provider handover required');
     if (
       channels.length &&
-      (await pool.query('SELECT pilot FROM releases ORDER BY imported_at DESC LIMIT 1')).rows[0]?.pilot !== false
+      (await pool.query('SELECT pilot FROM releases ORDER BY imported_at DESC LIMIT 1')).rows[0]?.pilot === true
     )
-      throw new Error('Publish a verified full release before enabling channels');
+      throw new Error('Pilot data cannot be used by live channels');
     if (mode === 'sync') return console.log(await synchronize(pool, channels, env));
     if (mode !== 'serve') throw new Error('Unknown mode');
     const lease = await pool.connect();

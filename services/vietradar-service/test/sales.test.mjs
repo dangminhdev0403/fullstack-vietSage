@@ -155,7 +155,7 @@ test('digest distinguishes unverified first_seen from a verified zero and dates 
   assert.match(verified, /2 mới · 1 đạt/);
   assert.match(verified, /Qua sàng lọc cho Sales · 1/);
   assert.match(verified, /GERS.*khai trương/);
-  assert.match(renderDigest({ release: null }), /chưa có dữ liệu/);
+  assert.match(renderDigest({ release: null }), /chờ đồng bộ và đối soát GERS/);
 });
 
 test('paginates five at a time and keeps replies bounded', () => {

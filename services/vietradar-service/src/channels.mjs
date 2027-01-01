@@ -54,10 +54,14 @@ function channel(name, env, fetchImpl, bridge = false) {
       if (response.ok && data?.ok === true && data.result && typeof data.result === 'object') {
         return data.result;
       }
-    } catch {
-      throw new Error(`${name} ${method} unavailable`);
+      const error=new Error(`${name} ${method} rejected`);
+      error.code='PROVIDER_'+(Number.isInteger(data?.error_code)?data.error_code:response.status);
+      throw error;
+    } catch (cause) {
+      const error=new Error(`${name} ${method} unavailable`);
+      error.code=/^PROVIDER_\d{3}$/.test(cause?.code||'')?cause.code:'PROVIDER_NETWORK';
+      throw error;
     }
-    throw new Error(`${name} ${method} rejected`);
   }
 
   let username;

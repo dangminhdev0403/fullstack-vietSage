@@ -30,15 +30,17 @@ export const commands = [
 ];
 export function help(prefix) {
   return [
-    'VietRadar · Xuất Excel theo bản quét',
+    'VietRadar · Khách sạn mới theo GERS',
     prefix ? 'Gắn thẻ @Bot Vietsage trước lệnh.' : 'Gõ / để chọn lệnh.',
     prefix + '/hoian · Bản gần nhất',
     prefix + '/hoian t11 · Từ tháng 11 đến bản mới nhất',
     prefix + '/hoian t11-t11 · Chỉ tháng 11',
     prefix + '/all t12 · Cả 6 vùng từ tháng 12',
+    prefix + '/all current · Tháng hiện tại (giờ Việt Nam)',
+    prefix + '/all t11/2026-t1/2027 · Khoảng tháng, khác năm',
     prefix + '/hanoi t11 50p · Từ 50 phòng có số liệu',
     '/hanoi · /hochiminh · /danang · /hoian · /sapa · /phuquoc',
-    'Một danh sách đã gộp mã Overture và loại hồ sơ xác định trùng. Tháng tính theo bản quét.',
+    'Chỉ xuất kỳ đã đồng bộ và đối soát GERS qua BigQuery. Kỳ chưa có dữ liệu được thông báo riêng.',
     'Tra nhanh · /thongke · /moi · /tim Hilton · /xem VR001',
     'Sang trang 2 · ' + prefix + '/hoian 2',
     'Mới tính theo lần đầu GERS ghi nhận. Ngày khai trương chưa được xác minh.',

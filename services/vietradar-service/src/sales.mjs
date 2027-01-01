@@ -131,7 +131,7 @@ function clean(value, limit = 150) {
   return text.length > limit ? text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : text;
 }
 
-const noData = 'VietRadar chưa có dữ liệu phát hành.';
+const noData = 'Dữ liệu VietRadar đang chờ đồng bộ và đối soát GERS.';
 const firstSeen = '“Mới” tính theo lần đầu GERS ghi nhận trong tháng phát hành. Ngày khai trương chưa được xác minh.';
 
 export function displayDate(value) {
