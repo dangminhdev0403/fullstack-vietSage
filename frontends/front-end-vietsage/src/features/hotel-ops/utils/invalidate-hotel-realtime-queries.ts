@@ -9,6 +9,9 @@ import { localPartnersResource } from "@/features/local-partners/resources/local
 import { channelManagerResource } from "@/features/channel-manager/api/channel-manager.resource";
 import { housekeepingResource } from "@/features/housekeeping/resources/housekeeping-resource";
 import { folioListResource } from "@/features/billing/resources/folio-list-resource";
+import { folioPreviewResource } from "@/features/billing/resources/folio-preview-resource";
+import { groupFoliosResource } from "@/features/billing/resources/group-folios-resource";
+import { revenueBookResource } from "@/features/hotel-reports/resources/revenue-book-resource";
 
 const RESOURCE_KEY_PREFIXES = [
   ["rooms"],
@@ -134,6 +137,9 @@ export async function invalidateHotelRealtimeQueries(
 
   await Promise.allSettled([
     folioListResource.bind({ hotelId }).invalidate(queryClient),
+    folioPreviewResource.bind({ hotelId }).invalidate(queryClient),
+    groupFoliosResource.bind({ hotelId }).invalidate(queryClient),
+    revenueBookResource.bind({ hotelId }).invalidate(queryClient),
     roomTypesBound.invalidate(queryClient),
     localPartnersBound.queries.marketplaceOrders.invalidateAll(queryClient),
     messagesBound.invalidate(queryClient),

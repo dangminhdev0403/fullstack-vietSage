@@ -7,6 +7,9 @@ import { runInNewContext } from "node:vm";
 import { QueryClient } from "@tanstack/react-query";
 import * as queryResource from "@dangminhdev04032005/query-resource";
 import type { folioListResource as FolioListResource } from "../../billing/resources/folio-list-resource";
+import type { folioPreviewResource as FolioPreviewResource } from "../../billing/resources/folio-preview-resource";
+import type { groupFoliosResource as GroupFoliosResource } from "../../billing/resources/group-folios-resource";
+import type { revenueBookResource as RevenueBookResource } from "../../hotel-reports/resources/revenue-book-resource";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -40,6 +43,36 @@ const folioListResource = loadModule(
   },
 ).folioListResource as typeof FolioListResource;
 
+const folioPreviewResource = loadModule(
+  new URL("../../billing/resources/folio-preview-resource.ts", import.meta.url),
+  {
+    "@dangminhdev04032005/query-resource": queryResource,
+    "../repositories/folio-preview-repository": {
+      folioPreviewRepository: { load: () => { throw new Error("No HTTP expected in cache tests"); } },
+    },
+  },
+).folioPreviewResource as typeof FolioPreviewResource;
+
+const groupFoliosResource = loadModule(
+  new URL("../../billing/resources/group-folios-resource.ts", import.meta.url),
+  {
+    "@dangminhdev04032005/query-resource": queryResource,
+    "../repositories/group-folios-repository": {
+      listGroupFolios: () => { throw new Error("No HTTP expected in cache tests"); },
+    },
+  },
+).groupFoliosResource as typeof GroupFoliosResource;
+
+const revenueBookResource = loadModule(
+  new URL("../../hotel-reports/resources/revenue-book-resource.ts", import.meta.url),
+  {
+    "@dangminhdev04032005/query-resource": queryResource,
+    "../repositories/revenue-book-repository": {
+      revenueBookRepository: { list: () => { throw new Error("No HTTP expected in cache tests"); } },
+    },
+  },
+).revenueBookResource as typeof RevenueBookResource;
+
 const noopResource = {
   bind: () => ({
     invalidate: async () => {},
@@ -65,6 +98,9 @@ const { invalidateHotelRealtimeQueries } = loadModule(
   {
     ...Object.fromEntries(Object.entries(resourceImports).map(([id, name]) => [id, { [name]: noopResource }])),
     "@/features/billing/resources/folio-list-resource": { folioListResource },
+    "@/features/billing/resources/folio-preview-resource": { folioPreviewResource },
+    "@/features/billing/resources/group-folios-resource": { groupFoliosResource },
+    "@/features/hotel-reports/resources/revenue-book-resource": { revenueBookResource },
   },
 ) as { invalidateHotelRealtimeQueries: (client: QueryClient, hotelId: string) => Promise<void> };
 
@@ -111,6 +147,35 @@ test("a missing hotel leaves cached folios untouched", async () => {
     client.setQueryData(key, { pages: [], pageParams: [] });
     await invalidateHotelRealtimeQueries(client, "");
     assert.equal(client.getQueryState(key)?.isInvalidated, false);
+  } finally {
+    client.clear();
+  }
+});
+
+test("hotel changes invalidate revenue book, folio preview, and group folios for only that hotel", async () => {
+  const client = new QueryClient();
+  try {
+    const revDefault = revenueBookResource.bind({ hotelId: "hotel-1" }).queries.list.options({}).queryKey;
+    const revFiltered = revenueBookResource.bind({ hotelId: "hotel-1" }).queries.list.options({ from: "2027-01-01", to: "2027-01-02" }).queryKey;
+    const revOther = revenueBookResource.bind({ hotelId: "hotel-2" }).queries.list.options({}).queryKey;
+    const preview1 = folioPreviewResource.bind({ hotelId: "hotel-1" }).queries.detail.options("folio-1").queryKey;
+    const previewOther = folioPreviewResource.bind({ hotelId: "hotel-2" }).queries.detail.options("folio-1").queryKey;
+    const group1 = groupFoliosResource.bind({ hotelId: "hotel-1" }).queries.list.options("code:GRP-1").queryKey;
+    const groupOther = groupFoliosResource.bind({ hotelId: "hotel-2" }).queries.list.options("code:GRP-1").queryKey;
+
+    for (const key of [revDefault, revFiltered, revOther, preview1, previewOther, group1, groupOther]) {
+      client.setQueryData(key as readonly unknown[], { ok: true });
+    }
+
+    await invalidateHotelRealtimeQueries(client, "hotel-1");
+
+    assert.equal(client.getQueryState(revDefault)?.isInvalidated, true);
+    assert.equal(client.getQueryState(revFiltered)?.isInvalidated, true);
+    assert.equal(client.getQueryState(preview1)?.isInvalidated, true);
+    assert.equal(client.getQueryState(group1)?.isInvalidated, true);
+    assert.equal(client.getQueryState(revOther)?.isInvalidated, false);
+    assert.equal(client.getQueryState(previewOther)?.isInvalidated, false);
+    assert.equal(client.getQueryState(groupOther)?.isInvalidated, false);
   } finally {
     client.clear();
   }
