@@ -114,7 +114,7 @@ jobs:
           QA_CHANGED="$(has_match '^(scripts/capture-qa-window\.ps1|\.github/workflows/ci-gate\.yml)$')"
           N8N_CHANGED="$(has_match '^(deploy/n8n/|\.github/workflows/ci-gate\.yml$)')"
           CONTRACT_CHANGED="$(has_match '^(shared/api-contract/|\.github/workflows/ci-gate\.yml$)')"
-          COMPOSE_CHANGED="$(has_match '^(docker-compose.*\.ya?ml$|deploy/|scripts/(init-secrets\.sh|build-production-images\.sh|deploy-production\.sh|verify-production-.*\.py|collect-nginx-incidents.*\.py|ci-alerts\.test\.py|telegram-antigravity-bridge\.mjs|telegram-bridge-queue\.test\.mjs|telegram-ci-repair.*\.mjs|telegram-repair-actions.*\.mjs|telegram-prod-incident.*\.mjs|prod-canary-allowlist.*\.mjs)$|(services/auth-service|frontends/front-end-vietsage|tools/open-mrz)/(Dockerfile|\.dockerignore)$|\.github/workflows/(ci-gate|deploy-prod)\.yml$)')"
+          COMPOSE_CHANGED="$(has_match '^(docker-compose.*\.ya?ml$|deploy/|scripts/(init-secrets\.sh|build-production-images\.sh|deploy-production\.sh|verify-production-.*\.py|collect-nginx-incidents.*\.py|ci-alerts\.test\.py|telegram-antigravity-bridge\.mjs|telegram-bridge-queue\.test\.mjs|telegram-ci-repair.*\.mjs|telegram-repair-actions.*\.mjs|telegram-prod-incident.*\.mjs|prod-canary-allowlist.*\.mjs)$|(services/auth-service|services/vietradar-service|frontends/front-end-vietsage|tools/open-mrz)/(Dockerfile|\.dockerignore)$|\.github/workflows/(ci-gate|deploy-prod)\.yml$)')"
           OPEN_MRZ_CHANGED="$(has_match '^(tools/open-mrz/|\.github/workflows/ci-gate\.yml$)' '^tools/open-mrz/(Dockerfile$|\.dockerignore$|.*\.md$)')"
 
           {

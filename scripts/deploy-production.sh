@@ -170,6 +170,11 @@ check_service_health() {
         python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=3).read()" \
         >/dev/null 2>&1
       ;;
+    vietradar)
+      docker compose -f "$COMPOSE_FILE" exec -T vietradar \
+        node -e "fetch('http://127.0.0.1:8097/health',{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
+        >/dev/null 2>&1
+      ;;
     *)
       return 0
       ;;
@@ -332,7 +337,7 @@ fi
 if [ "$DEPLOY_SERVICES" = "none" ]; then
   BUILT_SERVICES=()
 elif [ "$DEPLOY_SERVICES" = "all" ]; then
-  BUILT_SERVICES=("auth-service" "open-mrz" "frontend")
+  BUILT_SERVICES=("auth-service" "open-mrz" "vietradar" "frontend")
 elif [ "$DEPLOY_SERVICES" = "auto" ]; then
   if [ "$PREV_COMMIT" = "$TARGET_SHA" ]; then
     echo "[INFO] VPS is already at target commit ${TARGET_SHA}; skipping image updates."
@@ -342,6 +347,7 @@ elif [ "$DEPLOY_SERVICES" = "auto" ]; then
     NEED_AUTH=0
     NEED_FRONTEND=0
     NEED_MRZ=0
+    NEED_VIETRADAR=0
 
     if printf '%s\n' "$RUNTIME_CHANGED_FILES" | grep -Eq '^(services/auth-service/|shared/api-contract/|docker-compose\.prod\.yml$)'; then
       NEED_AUTH=1
@@ -352,9 +358,13 @@ elif [ "$DEPLOY_SERVICES" = "auto" ]; then
     if printf '%s\n' "$RUNTIME_CHANGED_FILES" | grep -Eq '^(tools/open-mrz/|docker-compose\.prod\.yml$)'; then
       NEED_MRZ=1
     fi
+    if printf '%s\n' "$RUNTIME_CHANGED_FILES" | grep -Eq '^(services/vietradar-service/|docker-compose\.prod\.yml$)'; then
+      NEED_VIETRADAR=1
+    fi
 
     if [ "$NEED_AUTH" -eq 1 ]; then BUILT_SERVICES+=("auth-service"); fi
     if [ "$NEED_MRZ" -eq 1 ]; then BUILT_SERVICES+=("open-mrz"); fi
+    if [ "$NEED_VIETRADAR" -eq 1 ]; then BUILT_SERVICES+=("vietradar"); fi
     if [ "$NEED_FRONTEND" -eq 1 ]; then BUILT_SERVICES+=("frontend"); fi
 
     if [ "${#BUILT_SERVICES[@]}" -eq 0 ]; then
@@ -369,11 +379,13 @@ fi
 HAS_AUTH=0
 HAS_FRONTEND=0
 HAS_MRZ=0
+HAS_VIETRADAR=0
 for svc in "${BUILT_SERVICES[@]}"; do
   case "$svc" in
     auth-service) HAS_AUTH=1 ;;
     frontend) HAS_FRONTEND=1 ;;
     open-mrz) HAS_MRZ=1 ;;
+    vietradar) HAS_VIETRADAR=1 ;;
   esac
 done
 
@@ -425,6 +437,10 @@ if [ "${#BUILT_SERVICES[@]}" -gt 0 ]; then
         upsert_env_var .env OPEN_MRZ_IMAGE "$IMAGE_REF"
         [ -f .release-images.env ] && upsert_env_var .release-images.env OPEN_MRZ_IMAGE "$IMAGE_REF"
         ;;
+      vietradar)
+        upsert_env_var .env VIETRADAR_IMAGE "$IMAGE_REF"
+        [ -f .release-images.env ] && upsert_env_var .release-images.env VIETRADAR_IMAGE "$IMAGE_REF"
+        ;;
     esac
   done
 
@@ -465,6 +481,17 @@ if [ "${#BUILT_SERVICES[@]}" -gt 0 ]; then
     CONTAINERS_TOUCHED=1
     ROLLBACK_SERVICES+=("open-mrz")
     docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps open-mrz
+  fi
+  if [ "$HAS_VIETRADAR" -eq 1 ]; then
+    if grep -qE '^RADAR_DATABASE_URL=.+' secrets/production/vietradar.env 2>/dev/null; then
+      CONTAINERS_TOUCHED=1
+      ROLLBACK_SERVICES+=("vietradar")
+      docker compose -f "$COMPOSE_FILE" up -d --no-build --wait postgres
+      docker compose -f "$COMPOSE_FILE" run --rm --no-deps vietradar node src/main.mjs migrate
+      docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps vietradar
+    else
+      echo "[INFO] secrets/production/vietradar.env has empty RADAR_DATABASE_URL; skipping vietradar container start."
+    fi
   fi
   if [ "$HAS_FRONTEND" -eq 1 ]; then
     CONTAINERS_TOUCHED=1
