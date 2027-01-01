@@ -43,6 +43,13 @@ Lệnh kiểm tra, đồng bộ một lần và thử bot nội bộ xem [README
 5. VIETRADAR_GERS_FILE và VIETRADAR_GERS_SHA256 là cặp tùy chọn cho bản trích xuất GERS chính thức. JSON có release đúng phiên bản và records gồm id, first_seen. Ghi nhận lần đầu theo GERS chỉ khi ID trùng chính xác và ngày hợp lệ. Không cấu hình thì để trống. Nếu cung cấp tệp sai, không công bố lô. Chuẩn bị tệp trước khi nhập release. Số phòng chỉ lấy từ kết quả BigQuery có một đối chiếu OSM đáng tin cậy trong 150 m.
 6. Kiểm tra logs, /v1/status, số liệu sáu vùng và CSV. Khi nhập lỗi, bản trước tiếp tục phục vụ. Không xóa bản cũ hoặc thay thế dữ liệu sales. Dùng `sync` sau khi xử lý lỗi nếu cần chạy lại trong ngày.
 
+## Kiểm tra trước khi bật
+
+- Dev frontend/API trong ORCa không khởi động service bot riêng. Kiểm tra `/health` tại `127.0.0.1:8097` và trạng thái database `vietsage_radar` trước khi bật kênh. Hai bảng `VietRadarLead`/`VietRadarBatch` của core không thay thế database này.
+- Đăng nhập BigQuery trên trình duyệt chỉ xác minh tài khoản người dùng. Worker cần tệp service account được cấu hình riêng. Luồng đọc bảng của core còn cần dataset `US`, `vietradar_manifest` và bảng kết quả đã công bố. Bật `VIETRADAR_INGEST_ENABLED=true` khi thiếu cấu hình sẽ báo `VIETRADAR_BIGQUERY_CONFIG`.
+- Core chỉ long-poll Telegram khi đặt rõ `TELEGRAM_POLLING=true` và bot không có webhook. Để `false` hoặc bỏ biến này khi dùng bridge Radar hay bộ nhận production; chạy dev không được giành luồng cập nhật của bot đang hoạt động.
+- Merge mã nguồn không tự tạo database, nạp dữ liệu, cấp quyền BigQuery, cấu hình token hay triển khai service bot riêng. Hoàn thành các điều kiện này và xác nhận chỉ có một bộ nhận trước khi bật gửi.
+
 ## Chuyển kênh sau khi được duyệt VPS
 
 - Chạy bản đầy đủ với các kênh tắt. Sao lưu database, xác minh mã VR, đối soát tên và trường trống. Chưa có dữ liệu thật hoặc còn ở pilot thì service từ chối bật kênh.

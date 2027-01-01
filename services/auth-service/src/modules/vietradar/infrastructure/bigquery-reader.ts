@@ -143,7 +143,7 @@ export class VietRadarBigQueryReader {
   ): Promise<{ release: string; jobId: string; rows: RadarRow[] } | null> {
     const dataset = process.env.VIETRADAR_BQ_DATASET?.trim();
     const file = process.env.VIETRADAR_BQ_CREDENTIALS_FILE?.trim();
-    if (!dataset && !file) return null;
+    if (!dataset && !file && process.env.VIETRADAR_INGEST_ENABLED !== "true") return null;
     if (!dataset || !/^[A-Za-z0-9_]{1,1024}$/.test(dataset) || !file) {
       throw new Error("VIETRADAR_BIGQUERY_CONFIG");
     }
