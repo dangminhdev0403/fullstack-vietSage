@@ -126,7 +126,7 @@ export async function runLoop(signal, label, task, interval) {
     try {
       await task();
     } catch (error) {
-      console.error('RADAR_TASK_FAILED', label, /^PROVIDER_(\d{3}|NETWORK)$/.test(error.code||'')?error.code:'INTERNAL');
+      console.error('RADAR_TASK_FAILED', label, /^PROVIDER_(\d{3}|NETWORK|TIMEOUT)$/.test(error.code||'')?error.code:'INTERNAL');
       wait = Math.max(interval, 10000);
     }
     try {

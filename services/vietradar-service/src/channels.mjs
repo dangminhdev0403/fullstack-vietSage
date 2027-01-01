@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import {providerFetch} from './provider-transport.mjs';
 const identifier = (value) =>
   (typeof value === 'string' && /^[\w.-]{1,160}$/.test(value)) ||
   (Number.isSafeInteger(value) && value > 0);
@@ -47,7 +48,7 @@ function channel(name, env, fetchImpl, bridge = false) {
         redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(method === 'getUpdates' ? 32000 : 8000),
+        signal: AbortSignal.timeout(method === 'getUpdates' ? 32000 : 20000),
       });
       const data = await response.json();
       if (zalo && method === 'getUpdates' && Number(data?.error_code) === 408) return null;
@@ -59,7 +60,8 @@ function channel(name, env, fetchImpl, bridge = false) {
       throw error;
     } catch (cause) {
       const error=new Error(`${name} ${method} unavailable`);
-      error.code=/^PROVIDER_\d{3}$/.test(cause?.code||'')?cause.code:'PROVIDER_NETWORK';
+      error.code=/^PROVIDER_\d{3}$/.test(cause?.code||'')?cause.code:
+        ['TimeoutError','AbortError'].includes(cause?.name)?'PROVIDER_TIMEOUT':'PROVIDER_NETWORK';
       throw error;
     }
   }
@@ -164,7 +166,7 @@ function channel(name, env, fetchImpl, bridge = false) {
   };
 }
 
-export function createChannels(env = process.env, fetchImpl = fetch) {
+export function createChannels(env = process.env, fetchImpl = providerFetch) {
   const channels = ['zalo', 'telegram']
     .filter((name) => env[`VIETRADAR_${name.toUpperCase()}_ENABLED`] === 'true')
     .map((name) => channel(name, env, fetchImpl));
