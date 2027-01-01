@@ -164,7 +164,7 @@ test("hotel changes invalidate revenue book, folio preview, and group folios for
     const groupOther = groupFoliosResource.bind({ hotelId: "hotel-2" }).queries.list.options("code:GRP-1").queryKey;
 
     for (const key of [revDefault, revFiltered, revOther, preview1, previewOther, group1, groupOther]) {
-      client.setQueryData(key, { ok: true });
+      client.setQueryData(key as readonly unknown[], { ok: true });
     }
 
     await invalidateHotelRealtimeQueries(client, "hotel-1");
