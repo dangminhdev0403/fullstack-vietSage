@@ -309,6 +309,7 @@ export function StaffBillingWorkspaceClient({
   const folioListQuery = useInfiniteQuery({
     ...folioListResource.bind({ hotelId }).infiniteQueries.list.options(folioListInput),
     initialData: { pages: [foliosPage], pageParams: [1] },
+    initialDataUpdatedAt: 0,
   });
   const loadedFolios = useMemo(() => {
     const rows = folioListQuery.data?.pages.flatMap((page) => page.items) ?? foliosPage.items;
