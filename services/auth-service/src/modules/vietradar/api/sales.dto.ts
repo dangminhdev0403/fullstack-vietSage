@@ -32,6 +32,9 @@ export class VietRadarLeadDto {
   @ApiProperty({ type: String, nullable: true })
   roomCountSourceUrl!: string | null;
 
+  @ApiProperty({ type: String, nullable: true, description: "Trạng thái hoạt động của cơ sở" })
+  businessStatus!: string | null;
+
   @ApiProperty({ enum: salesStatusSchema.options })
   status!: SalesStatus;
 

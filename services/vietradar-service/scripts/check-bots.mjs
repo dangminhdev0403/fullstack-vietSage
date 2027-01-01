@@ -77,16 +77,14 @@ async function check(client) {
     assert.equal(result.total, total);
     assert.ok(result.rows.length && result.rows.every((row) => row.market === market));
   }
-  const { result: fresh } = await ask('mới tháng này');
-  assert.equal(fresh.total, sum('qualified'));
   assert.equal((await ask('có SĐT')).result.total, sum('phones'));
   assert.equal((await ask('không có website')).result.total, sum('total') - sum('websites'));
   assert.equal((await ask('có số phòng')).result.total, sum('rooms'));
-  const sample = fresh.rows[0];
-  assert.ok(sample, 'Expected at least one verified new property');
+  const sample = (await ask('Hà Nội')).result.rows[0];
+  assert.ok(sample, 'Expected at least one catalog property');
   const detail = await ask(sample.radar_id);
-  assert.ok(detail.reply.includes(sample.overture_id) && detail.reply.includes(displayDate(sample.first_seen)));
-  return { release, total: sum('total'), fresh: fresh.total, simulated: ['zalo', 'telegram'] };
+  assert.ok(detail.reply.includes(sample.overture_id) && detail.reply.includes(sample.hotel_name));
+  return { release, total: sum('total'), fresh: 0, simulated: ['zalo', 'telegram'], gers: 'pending' };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -37,6 +37,7 @@ const lead: SalesLead = {
   firstSeen: new Date("2026-12-10T00:00:00Z"),
   roomCount: null,
   roomCountSourceUrl: null,
+  businessStatus: null,
   status: "CLAIMED",
   assigneeId: actor.userId,
   assigneeName: actor.fullName,
@@ -147,6 +148,8 @@ describe("VietRadar sales operations", () => {
       market: lead.market,
       batchId: lead.batchId,
       status: lead.status,
+      firstSeenFrom: "2026-12-01",
+      firstSeenTo: "2026-12-31",
       page: "2",
       limit: "2",
     });
@@ -156,6 +159,10 @@ describe("VietRadar sales operations", () => {
       status: lead.status,
       market: lead.market,
       batchId: lead.batchId,
+      firstSeen: {
+        gte: new Date("2026-12-01T00:00:00.000Z"),
+        lte: new Date("2026-12-31T00:00:00.000Z"),
+      },
       OR: [{ hotelName: search }, { address: search }, { phone: search }],
     };
     expect(reads.findMany).toHaveBeenCalledWith(
