@@ -727,7 +727,7 @@ describe("Observability telemetry, concurrency, durable delivery & mocked Telegr
       {
         hotelId: "hotel-b",
         requestId: "req-parent-booking-999",
-        errorCode: "Error",
+        errorCode: "CHANNEX_ARI_SYNC_FAILED",
       },
     ]);
   });

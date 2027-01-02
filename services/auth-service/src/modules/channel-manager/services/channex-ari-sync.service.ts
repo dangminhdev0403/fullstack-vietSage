@@ -15,8 +15,14 @@ import {
 import { channexMinorUnitScale, resolveChannexRateMultiplier } from "./channex-currency";
 import { ChannexMappingReadinessService } from "./channex-mapping-readiness.service";
 
+export type ChannexAriFailureCode =
+  | "CHANNEX_ARI_WRITE_FAILED"
+  | "CHANNEX_ARI_READBACK_ERROR"
+  | "CHANNEX_ARI_READBACK_MISMATCH";
+
 export interface AriPushResult {
   success: boolean;
+  failureCode?: ChannexAriFailureCode;
   hotelId: string;
   channexPropertyId: string;
   startDate: string;
@@ -341,159 +347,178 @@ export class ChannexAriSyncService {
     }
 
     // 6. READBACK VERIFICATION (Đọc ngược lại từ Channex API để đối chiếu chính xác toàn bộ dải ngày)
+    // Nếu ghi thành công nhưng lần đọc lại đầu tiên chưa khớp (eventual consistency), thử đọc lại 1 lần ngắn.
+    const MAX_READBACK_ATTEMPTS = 2;
     let avlMatch = true;
     let restMatch = true;
     let checkedAvlDays = 0;
     let checkedRestDays = 0;
     let readbackError: string | null = null;
+    let readbackAttempts = 0;
     const sampleDate = effectiveStart;
 
     if (writeError === null) {
       const PAGE_SIZE_DAYS = 30;
 
-      try {
-        let chunkStart = effectiveStart;
-        while (
-          chunkStart <= effectiveEnd &&
-          (availabilityValues.length === 0 || avlMatch) &&
-          (options.availabilityOnly || restrictionValues.length === 0 || restMatch)
-        ) {
-          const chunkEnd = this.minDate(
-            this.addDaysToDate(chunkStart, PAGE_SIZE_DAYS - 1),
-            effectiveEnd,
-          );
+      for (let attempt = 1; attempt <= MAX_READBACK_ATTEMPTS; attempt++) {
+        readbackAttempts = attempt;
+        avlMatch = true;
+        restMatch = true;
+        checkedAvlDays = 0;
+        checkedRestDays = 0;
+        readbackError = null;
 
-          let pageAvl: any = null;
-          let pageRest: any = null;
-
-          if (availabilityValues.length > 0) {
-            pageAvl = await this.channexClient.getAvailability(
-              channexPropertyId,
-              chunkStart,
-              chunkEnd,
-              options.apiKey,
+        try {
+          let chunkStart = effectiveStart;
+          while (
+            chunkStart <= effectiveEnd &&
+            (availabilityValues.length === 0 || avlMatch) &&
+            (options.availabilityOnly || restrictionValues.length === 0 || restMatch)
+          ) {
+            const chunkEnd = this.minDate(
+              this.addDaysToDate(chunkStart, PAGE_SIZE_DAYS - 1),
+              effectiveEnd,
             );
-          }
 
-          if (!options.availabilityOnly && restrictionValues.length > 0) {
-            pageRest = await this.channexClient.getRestrictions(
-              channexPropertyId,
-              chunkStart,
-              chunkEnd,
-              "rate,min_stay_arrival,stop_sell,closed_to_arrival,closed_to_departure",
-              options.apiKey,
-            );
-          }
+            let pageAvl: any = null;
+            let pageRest: any = null;
 
-          // Verify availability across sent values in current chunk
-          if (availabilityValues.length > 0) {
-            for (const val of availabilityValues) {
-              const vStart = val.date ?? val.date_from!;
-              const vEnd = val.date ?? val.date_to!;
-              const overlapStart = chunkStart > vStart ? chunkStart : vStart;
-              const overlapEnd = chunkEnd < vEnd ? chunkEnd : vEnd;
+            if (availabilityValues.length > 0) {
+              pageAvl = await this.channexClient.getAvailability(
+                channexPropertyId,
+                chunkStart,
+                chunkEnd,
+                options.apiKey,
+              );
+            }
 
-              if (overlapStart <= overlapEnd) {
-                let cur = overlapStart;
-                while (cur <= overlapEnd) {
-                  const actual = pageAvl?.data?.[val.room_type_id]?.[cur];
-                  if (actual === undefined || Number(actual) !== val.availability) {
-                    avlMatch = false;
-                    break;
+            if (!options.availabilityOnly && restrictionValues.length > 0) {
+              pageRest = await this.channexClient.getRestrictions(
+                channexPropertyId,
+                chunkStart,
+                chunkEnd,
+                "rate,min_stay_arrival,stop_sell,closed_to_arrival,closed_to_departure",
+                options.apiKey,
+              );
+            }
+
+            // Verify availability across sent values in current chunk
+            if (availabilityValues.length > 0) {
+              for (const val of availabilityValues) {
+                const vStart = val.date ?? val.date_from!;
+                const vEnd = val.date ?? val.date_to!;
+                const overlapStart = chunkStart > vStart ? chunkStart : vStart;
+                const overlapEnd = chunkEnd < vEnd ? chunkEnd : vEnd;
+
+                if (overlapStart <= overlapEnd) {
+                  let cur = overlapStart;
+                  while (cur <= overlapEnd) {
+                    const actual = pageAvl?.data?.[val.room_type_id]?.[cur];
+                    if (actual === undefined || Number(actual) !== val.availability) {
+                      avlMatch = false;
+                      break;
+                    }
+                    checkedAvlDays++;
+                    cur = this.addDaysToDate(cur, 1);
                   }
-                  checkedAvlDays++;
-                  cur = this.addDaysToDate(cur, 1);
+                  if (!avlMatch) break;
                 }
-                if (!avlMatch) break;
               }
             }
-          }
 
-          // Verify restrictions across sent values in current chunk
-          if (!options.availabilityOnly && restrictionValues.length > 0) {
-            const scale = channexMinorUnitScale(targetCurrency);
-            for (const val of restrictionValues) {
-              const vStart = val.date ?? val.date_from!;
-              const vEnd = val.date ?? val.date_to!;
-              const overlapStart = chunkStart > vStart ? chunkStart : vStart;
-              const overlapEnd = chunkEnd < vEnd ? chunkEnd : vEnd;
+            // Verify restrictions across sent values in current chunk
+            if (!options.availabilityOnly && restrictionValues.length > 0) {
+              const scale = channexMinorUnitScale(targetCurrency);
+              for (const val of restrictionValues) {
+                const vStart = val.date ?? val.date_from!;
+                const vEnd = val.date ?? val.date_to!;
+                const overlapStart = chunkStart > vStart ? chunkStart : vStart;
+                const overlapEnd = chunkEnd < vEnd ? chunkEnd : vEnd;
 
-              if (overlapStart <= overlapEnd) {
-                let cur = overlapStart;
-                while (cur <= overlapEnd) {
-                  const actual = pageRest?.data?.[val.rate_plan_id]?.[cur];
-                  if (!actual) {
-                    restMatch = false;
-                    break;
+                if (overlapStart <= overlapEnd) {
+                  let cur = overlapStart;
+                  while (cur <= overlapEnd) {
+                    const actual = pageRest?.data?.[val.rate_plan_id]?.[cur];
+                    if (!actual) {
+                      restMatch = false;
+                      break;
+                    }
+
+                    if (
+                      val.rate !== undefined &&
+                      (actual.rate === undefined ||
+                        Math.round(Number(actual.rate) * scale) !== val.rate)
+                    ) {
+                      restMatch = false;
+                      break;
+                    }
+
+                    if (
+                      val.min_stay_arrival !== undefined &&
+                      (actual.min_stay_arrival === undefined ||
+                        Number(actual.min_stay_arrival) !== val.min_stay_arrival)
+                    ) {
+                      restMatch = false;
+                      break;
+                    }
+
+                    if (
+                      val.stop_sell !== undefined &&
+                      (actual.stop_sell === undefined ||
+                        !this.matchBool(actual.stop_sell, val.stop_sell))
+                    ) {
+                      restMatch = false;
+                      break;
+                    }
+
+                    if (
+                      val.closed_to_arrival !== undefined &&
+                      (actual.closed_to_arrival === undefined ||
+                        !this.matchBool(actual.closed_to_arrival, val.closed_to_arrival))
+                    ) {
+                      restMatch = false;
+                      break;
+                    }
+
+                    if (
+                      val.closed_to_departure !== undefined &&
+                      (actual.closed_to_departure === undefined ||
+                        !this.matchBool(actual.closed_to_departure, val.closed_to_departure))
+                    ) {
+                      restMatch = false;
+                      break;
+                    }
+
+                    checkedRestDays++;
+                    cur = this.addDaysToDate(cur, 1);
                   }
-
-                  if (
-                    val.rate !== undefined &&
-                    (actual.rate === undefined ||
-                      Math.round(Number(actual.rate) * scale) !== val.rate)
-                  ) {
-                    restMatch = false;
-                    break;
-                  }
-
-                  if (
-                    val.min_stay_arrival !== undefined &&
-                    (actual.min_stay_arrival === undefined ||
-                      Number(actual.min_stay_arrival) !== val.min_stay_arrival)
-                  ) {
-                    restMatch = false;
-                    break;
-                  }
-
-                  if (
-                    val.stop_sell !== undefined &&
-                    (actual.stop_sell === undefined ||
-                      !this.matchBool(actual.stop_sell, val.stop_sell))
-                  ) {
-                    restMatch = false;
-                    break;
-                  }
-
-                  if (
-                    val.closed_to_arrival !== undefined &&
-                    (actual.closed_to_arrival === undefined ||
-                      !this.matchBool(actual.closed_to_arrival, val.closed_to_arrival))
-                  ) {
-                    restMatch = false;
-                    break;
-                  }
-
-                  if (
-                    val.closed_to_departure !== undefined &&
-                    (actual.closed_to_departure === undefined ||
-                      !this.matchBool(actual.closed_to_departure, val.closed_to_departure))
-                  ) {
-                    restMatch = false;
-                    break;
-                  }
-
-                  checkedRestDays++;
-                  cur = this.addDaysToDate(cur, 1);
+                  if (!restMatch) break;
                 }
-                if (!restMatch) break;
               }
             }
+
+            chunkStart = this.addDaysToDate(chunkEnd, 1);
           }
 
-          chunkStart = this.addDaysToDate(chunkEnd, 1);
-        }
-
-        if (availabilityValues.length > 0 && checkedAvlDays === 0) {
+          if (availabilityValues.length > 0 && checkedAvlDays === 0) {
+            avlMatch = false;
+          }
+          if (!options.availabilityOnly && restrictionValues.length > 0 && checkedRestDays === 0) {
+            restMatch = false;
+          }
+        } catch (readErr: any) {
           avlMatch = false;
-        }
-        if (!options.availabilityOnly && restrictionValues.length > 0 && checkedRestDays === 0) {
           restMatch = false;
+          readbackError = readErr.message || String(readErr);
+          this.logger.warn(`[ChannexAriSync] Readback verification warning: ${readbackError}`);
+          break;
         }
-      } catch (readErr: any) {
-        avlMatch = false;
-        restMatch = false;
-        readbackError = readErr.message || String(readErr);
-        this.logger.warn(`[ChannexAriSync] Readback verification warning: ${readbackError}`);
+
+        const attemptOk = avlMatch && (options.availabilityOnly ? true : restMatch);
+        if (attemptOk || attempt === MAX_READBACK_ATTEMPTS) {
+          break;
+        }
+        await this.delayReadbackRetry(750);
       }
     } else {
       avlMatch = false;
@@ -502,6 +527,13 @@ export class ChannexAriSyncService {
 
     const overallSuccess =
       writeError === null && avlMatch && (options.availabilityOnly ? true : restMatch);
+    const failureCode: ChannexAriFailureCode | undefined = overallSuccess
+      ? undefined
+      : writeError !== null
+        ? "CHANNEX_ARI_WRITE_FAILED"
+        : readbackError !== null
+          ? "CHANNEX_ARI_READBACK_ERROR"
+          : "CHANNEX_ARI_READBACK_MISMATCH";
 
     // 7. Ghi log đồng bộ
     await this.prisma.channelSyncLog.create({
@@ -526,6 +558,8 @@ export class ChannexAriSyncService {
             sampleDate,
             checkedAvlDays,
             checkedRestDays,
+            readbackAttempts,
+            failureCode: failureCode ?? null,
             writeError: writeError || null,
             readbackError: readbackError || null,
           },
@@ -554,6 +588,7 @@ export class ChannexAriSyncService {
 
     return {
       success: overallSuccess,
+      ...(failureCode ? { failureCode } : {}),
       hotelId,
       channexPropertyId,
       startDate: effectiveStart,
@@ -570,6 +605,10 @@ export class ChannexAriSyncService {
         sampleDateChecked: sampleDate,
       },
     };
+  }
+
+  protected delayReadbackRetry(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   private addDaysToDate(dateStr: string, days: number): string {
