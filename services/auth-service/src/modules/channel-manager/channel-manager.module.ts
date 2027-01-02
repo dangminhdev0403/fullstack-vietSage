@@ -106,7 +106,11 @@ export class ChannelManagerModule implements OnModuleInit {
         endDate,
         ...(roomType ? { roomType } : {}),
       });
-      if (!result.success) throw new Error("Channex ARI availability sync verification failed");
+      if (!result.success) {
+        const err = new Error("Channex ARI availability sync verification failed");
+        err.name = result.failureCode ?? "CHANNEX_ARI_SYNC_FAILED";
+        throw err;
+      }
     } catch (error) {
       if (error instanceof ConflictException) {
         const response = error.getResponse();

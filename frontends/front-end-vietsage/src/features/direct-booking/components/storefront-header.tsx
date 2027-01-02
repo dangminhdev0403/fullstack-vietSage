@@ -1,9 +1,9 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Compass, Search } from "lucide-react";
+import { StorefrontLogo } from "./storefront-logo";
 
 export function StorefrontHeader() {
   const pathname = usePathname();
@@ -18,13 +18,7 @@ export function StorefrontHeader() {
     <header className="no-print sticky top-0 z-40 border-b border-outline-variant/80 bg-surface/95 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
         <Link href="/" className="flex items-center gap-2 sm:gap-3">
-          <Image
-            src="/images/vietsage-logo-mark.png"
-            alt="VietSage Booking"
-            width={36}
-            height={36}
-            className="h-9 w-9 rounded-xl object-contain"
-          />
+          <StorefrontLogo size={36} className="h-9 w-9 rounded-xl object-contain" />
           <div className="flex flex-col">
             <span className="text-base font-bold tracking-tight text-on-surface leading-tight">
               VietSage Booking

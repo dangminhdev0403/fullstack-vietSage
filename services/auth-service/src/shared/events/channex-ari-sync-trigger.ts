@@ -66,8 +66,8 @@ export class ChannexAriSyncTrigger {
     setImmediate(() => {
       RequestContext.run(propagatedContext, () => {
         Promise.resolve(handler(hotelId, startDate, endDate)).catch((error: unknown) => {
-          const errorCode =
-            error instanceof Error && error.name ? error.name : "CHANNEX_ARI_SYNC_FAILED";
+          const rawName = error instanceof Error ? error.name : "";
+          const errorCode = rawName && rawName !== "Error" ? rawName : "CHANNEX_ARI_SYNC_FAILED";
           this.logger.warn(
             `Channex availability sync failed for hotel=${hotelId} requestId=${propagatedContext.requestId}: ${
               error instanceof Error ? error.message : String(error)

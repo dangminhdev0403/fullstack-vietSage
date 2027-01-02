@@ -114,7 +114,43 @@ describe("ChannelManagerModule ChannexAriSyncTrigger handler", () => {
     expect(failureHook).toHaveBeenCalledWith(
       expect.objectContaining({
         hotelId: "hotel-mapped",
-        errorCode: "Error",
+        errorCode: "CHANNEX_ARI_SYNC_FAILED",
+      }),
+    );
+  });
+
+  it("propagates specific failureCode from pushAri result into failureHook", async () => {
+    const pushAri = jest.fn().mockResolvedValue({
+      success: false,
+      failureCode: "CHANNEX_ARI_READBACK_MISMATCH",
+    });
+    const resolveReadiness = jest.fn().mockResolvedValue({
+      hotelId: "hotel-mapped",
+      propertyChannexId: "prop-1",
+      propertyReady: true,
+      propertyBlockers: [],
+      roomTypes: [{ roomType: "Deluxe", blockers: [], isReady: true }],
+      allReady: true,
+    });
+    const trigger = new ChannexAriSyncTrigger();
+    const failureHook = jest.fn();
+    trigger.registerFailureHook(failureHook);
+
+    const mod = new ChannelManagerModule(
+      { pushAri } as unknown as ChannexAriSyncService,
+      { resolveReadiness } as unknown as ChannexMappingReadinessService,
+      trigger,
+    );
+    mod.onModuleInit();
+
+    trigger.triggerAvailabilitySync("hotel-mapped", "2026-12-16", "2026-12-17");
+    await flushImmediate();
+
+    expect(failureHook).toHaveBeenCalledTimes(1);
+    expect(failureHook).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hotelId: "hotel-mapped",
+        errorCode: "CHANNEX_ARI_READBACK_MISMATCH",
       }),
     );
   });

@@ -1,6 +1,6 @@
-import Image from "next/image";
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
+import { StorefrontLogo } from "./storefront-logo";
 
 export function StorefrontFooter() {
   return (
@@ -9,13 +9,7 @@ export function StorefrontFooter() {
         <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
           <div className="space-y-3">
             <div className="flex items-center gap-2.5">
-              <Image
-                src="/images/vietsage-logo-mark.png"
-                alt="VietSage Booking"
-                width={32}
-                height={32}
-                className="h-8 w-8 rounded-lg object-contain"
-              />
+              <StorefrontLogo size={32} className="h-8 w-8 rounded-lg object-contain" />
               <span className="text-base font-bold text-on-surface">VietSage Booking</span>
             </div>
             <p className="text-sm text-on-surface-variant text-pretty leading-relaxed max-w-sm">

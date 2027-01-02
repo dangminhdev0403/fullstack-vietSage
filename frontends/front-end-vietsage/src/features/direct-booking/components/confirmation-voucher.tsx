@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -26,6 +25,7 @@ import {
 } from "../utils/formatters";
 import { paymentCopy as copy } from "../i18n/payment";
 import { downloadBookingInvoice, resolveBookingRoomItems } from "../utils/invoice-download";
+import { StorefrontLogo } from "./storefront-logo";
 
 interface ConfirmationVoucherProps {
   booking: PublicBookingView;
@@ -81,13 +81,7 @@ export function ConfirmationVoucher({
       <div className="flex flex-col gap-3 border-b border-outline-variant/70 pb-4 md:flex-row md:items-start md:justify-between">
         <div className="flex items-start gap-3">
           {tpl.showLogo !== false ? (
-            <Image
-              src="/images/vietsage-logo-mark.png"
-              alt="VietSage Booking"
-              width={40}
-              height={40}
-              className="h-10 w-10 rounded-xl object-contain shrink-0"
-            />
+            <StorefrontLogo size={40} className="h-10 w-10 rounded-xl object-contain shrink-0" />
           ) : null}
           <div className="space-y-0.5">
             <p className="text-xs font-semibold uppercase tracking-wider text-primary">

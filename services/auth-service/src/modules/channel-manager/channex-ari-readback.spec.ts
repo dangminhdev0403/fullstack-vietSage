@@ -101,6 +101,12 @@ describe("ChannexAriSyncService - ARI Readback Verification & Honest Status (Foc
 
     ariCoreService = new AriCoreService(mockPrisma);
     ariSyncService = new ChannexAriSyncService(mockPrisma, ariCoreService, mockApiClient);
+    jest
+      .spyOn(
+        ariSyncService as unknown as { delayReadbackRetry: (ms: number) => Promise<void> },
+        "delayReadbackRetry",
+      )
+      .mockResolvedValue(undefined);
   });
 
   it("publishes net availability and skips an unrelated unmapped type for booking sync", async () => {
@@ -404,5 +410,53 @@ describe("ChannexAriSyncService - ARI Readback Verification & Honest Status (Foc
       endDate,
       undefined,
     );
+  });
+
+  it("retries readback once after a transient mismatch and succeeds when provider catches up", async () => {
+    mockApiClient.getAvailability
+      .mockResolvedValueOnce({ data: {} })
+      .mockResolvedValueOnce({ data: { [roomTypeId]: { [today]: 2 } } });
+
+    const result = await ariSyncService.pushAri(hotelId, {
+      startDate: today,
+      endDate: today,
+      availabilityOnly: true,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.failureCode).toBeUndefined();
+    expect(mockApiClient.getAvailability).toHaveBeenCalledTimes(2);
+    const logArg = mockPrisma.channelSyncLog.create.mock.calls[0][0];
+    const details = JSON.parse(logArg.data.details);
+    expect(details.readbackVerification.readbackAttempts).toBe(2);
+    expect(details.readbackVerification.failureCode).toBeNull();
+  });
+
+  it("returns CHANNEX_ARI_READBACK_MISMATCH when readback still mismatches after retry", async () => {
+    mockApiClient.getAvailability.mockResolvedValue({ data: {} });
+
+    const result = await ariSyncService.pushAri(hotelId, {
+      startDate: today,
+      endDate: today,
+      availabilityOnly: true,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.failureCode).toBe("CHANNEX_ARI_READBACK_MISMATCH");
+    expect(mockApiClient.getAvailability).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns CHANNEX_ARI_WRITE_FAILED without readback retry when provider write throws", async () => {
+    mockApiClient.postAvailability.mockRejectedValueOnce(new Error("Channex 503"));
+
+    const result = await ariSyncService.pushAri(hotelId, {
+      startDate: today,
+      endDate: today,
+      availabilityOnly: true,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.failureCode).toBe("CHANNEX_ARI_WRITE_FAILED");
+    expect(mockApiClient.getAvailability).not.toHaveBeenCalled();
   });
 });
