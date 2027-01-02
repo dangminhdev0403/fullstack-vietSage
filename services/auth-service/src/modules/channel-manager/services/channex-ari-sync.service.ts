@@ -16,9 +16,7 @@ import { channexMinorUnitScale, resolveChannexRateMultiplier } from "./channex-c
 import { ChannexMappingReadinessService } from "./channex-mapping-readiness.service";
 
 export type ChannexAriFailureCode =
-  | "CHANNEX_ARI_WRITE_FAILED"
-  | "CHANNEX_ARI_READBACK_ERROR"
-  | "CHANNEX_ARI_READBACK_MISMATCH";
+  "CHANNEX_ARI_WRITE_FAILED" | "CHANNEX_ARI_READBACK_ERROR" | "CHANNEX_ARI_READBACK_MISMATCH";
 
 export interface AriPushResult {
   success: boolean;

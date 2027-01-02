@@ -102,7 +102,10 @@ describe("ChannexAriSyncService - ARI Readback Verification & Honest Status (Foc
     ariCoreService = new AriCoreService(mockPrisma);
     ariSyncService = new ChannexAriSyncService(mockPrisma, ariCoreService, mockApiClient);
     jest
-      .spyOn(ariSyncService as unknown as { delayReadbackRetry: (ms: number) => Promise<void> }, "delayReadbackRetry")
+      .spyOn(
+        ariSyncService as unknown as { delayReadbackRetry: (ms: number) => Promise<void> },
+        "delayReadbackRetry",
+      )
       .mockResolvedValue(undefined);
   });
 
